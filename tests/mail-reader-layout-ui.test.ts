@@ -26,7 +26,11 @@ test('attachment layout utilities generate a bounded grid for narrow reading pan
 test('reader migration preserves privacy and attachment action guards',()=>{
   assert.match(source,/v-if="canPreview\(file\)"/)
   assert.match(source,/v-if="file.size <= 25_000_000"/)
-  assert.match(source,/:download="file.name"/)
+  assert.match(source,/@click="downloadAttachment\(attachmentUrl\(file\),file.name\)"/)
+  const download=readFileSync(new URL('../app/composables/useMailAttachmentDownload.ts',import.meta.url),'utf8')
+  assert.match(download,/link\.download\s*=\s*name/)
+  assert.match(download,/credentials:\s*'same-origin'/)
+  assert.match(download,/headers\.get\('Content-Disposition'\)\?\.startsWith\('attachment;'/)
   assert.match(source,/@click="previewAttachment\(file\)"/)
   const body=readFileSync(new URL('../app/components/MailBody.vue',import.meta.url),'utf8')
   assert.match(body,/sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"/)

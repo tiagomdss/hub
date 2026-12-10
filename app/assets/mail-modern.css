@@ -24,7 +24,7 @@
 .mail .message-top time{font-size:11px;flex-shrink:0}
 .mail .message-top strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mail .snippet{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.reader-back{display:none}
+.reader-back,.notebook-folder-rail,.notebook-folder-toggle,.notebook-row-action{display:none}
 .mail-dragging .folders{outline:1px solid var(--blue);outline-offset:-1px}
 .folder-row.folder-drop-target{box-shadow:inset 0 0 0 2px var(--blue);transition:background-color 160ms ease,box-shadow 160ms ease}
 @keyframes mail-reader-arrive{from{opacity:.35;transform:translateX(10px)}to{opacity:1;transform:translateX(0)}}
@@ -32,32 +32,49 @@
   .workspace>.context{display:none}
   .workspace>header{gap:12px;padding:12px 20px}
   .workspace>header .breadcrumb{gap:8px}
-  .workspace .mobile-mail-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 18px}
-  .mobile-mail-toolbar button{min-height:44px;display:inline-flex;align-items:center;gap:9px;max-width:75%}
-  .mobile-mail-toolbar button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .workspace>.mail{position:relative;margin:0 16px 16px;grid-template-columns:minmax(290px,36%) minmax(0,1fr);height:calc(100dvh - 154px)}
-  .workspace>.mail>.folders{display:none}
-  .workspace>.mail.mobile-folders-open>.folders{display:flex;position:absolute;inset:0 auto 0 0;width:min(310px,90%);max-height:none;z-index:30;border-right:1px solid var(--line);box-shadow:16px 0 48px #0003;animation:mail-reader-arrive 200ms ease;background:var(--surface)}
   .workspace>.mail>.mail-pane-resizers>.mail-pane-resizer{display:none}
-  .workspace>.mail:not(.reading):not(.composing)>.messages{grid-column:1/-1}
-  .workspace>.mail:not(.reading):not(.composing)>.reader{display:none}
-  .workspace>.mail.reading>.reader{display:flex;min-width:0}
-  .workspace>.mail.composing>.messages{display:none}
-  .workspace>.mail.composing>.reader{display:flex;grid-column:1/-1}
   .mail .reader-content{padding:22px}
   .mail .reader-content h2{font-size:clamp(21px,2.1vw,28px);line-height:1.35;margin-block:8px 18px}
 }
 @media(max-width:1000px){
-  .workspace>.mail.reading{grid-template-columns:minmax(0,1fr);height:calc(100dvh - 90px)}
-  .workspace>.mail.reading>.messages{display:none}
   .reader-back{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin:0 0 16px;align-self:flex-start}
   .reader-content>.back{display:none}
   .workspace>header .breadcrumb{font-size:0}
   .workspace>header .breadcrumb strong{font-size:20px}
 }
+/* Keep folders in the working area on notebooks without taking width from the body unnecessarily. */
+@media(min-width:761px) and (max-width:1360px){
+  .workspace>.mail,.workspace>.mail.search-active{--hub-folders:190px;grid-template-columns:var(--hub-folders) clamp(230px,26%,315px) minmax(0,1fr);margin:0 16px 16px;height:calc(100dvh - 105px)}
+  .workspace>.mail>.folders,.workspace>.mail>.notebook-folder-rail{grid-column:1;grid-row:1;min-width:0}
+  .workspace>.mail>.messages{grid-column:2;grid-row:1;min-width:0}
+  /* The quick-actions target is a sibling in its own column, never on top of the subject. */
+  .mail .mail-select-row{display:flex;align-items:center}
+  .mail .mail-select-row>.message{width:auto;flex:1 1 0}
+  .mail .mail-select-row .message-quick-actions{position:static;opacity:1;pointer-events:auto;transform:none;background:transparent;border:0;box-shadow:none;padding:0 4px 0 0}
+  .mail .message-quick-actions .wide-row-action{display:none}
+  .mail .message-quick-actions .notebook-row-action{display:block}
+  .workspace>.mail>.reader:not(.reader-window){grid-column:3;grid-row:1;min-width:0}
+  .workspace>.mail.composing>.messages{display:none}
+  .workspace>.mail.composing>.reader:not(.reader-window){grid-column:2/-1}
+  .notebook-folder-toggle{display:flex;justify-content:flex-end;margin:-10px -6px 0}
+  .workspace>.mail.notebook-folders-collapsed{--hub-folders:56px}
+  .workspace>.mail.notebook-folders-collapsed:not(.mail-dragging)>.folders{display:none}
+  .workspace>.mail.notebook-folders-collapsed:not(.mail-dragging)>.notebook-folder-rail{display:flex;justify-content:center;align-items:flex-start;padding-top:8px;border-right:1px solid var(--line);background:var(--bg)}
+  .workspace>.mail.mail-dragging{--hub-folders:190px}
+}
+@media(min-width:761px) and (max-width:1000px){
+  .workspace>.mail,.workspace>.mail.search-active{grid-template-columns:var(--hub-folders) minmax(0,1fr)}
+  .workspace>.mail:not(.reading):not(.composing)>.reader:not(.reader-window){display:none}
+  .workspace>.mail.reading:not(.mail-windowed)>.messages{display:none}
+  .workspace>.mail.reading:not(.mail-windowed)>.reader:not(.reader-window),.workspace>.mail.composing>.reader:not(.reader-window){display:flex;grid-column:2}
+}
 @media(max-width:760px){
-  .workspace>.mail,.workspace>.mail.search-active,.workspace>.mail.reading{margin:0 8px 8px;height:auto;min-height:60dvh;border-radius:16px}
-  .workspace>.mail.reading>.reader{min-height:65dvh}
+  .workspace>.mail,.workspace>.mail.search-active,.workspace>.mail.reading{grid-template-columns:minmax(0,1fr);margin:0 8px 8px;height:auto;min-height:60dvh;border-radius:16px}
+  .workspace>.mail>.folders{display:none}
+  .workspace>.mail.mobile-folders-open>.folders{display:flex;position:absolute;inset:0 auto 0 0;z-index:30;border-right:1px solid var(--line);box-shadow:16px 0 48px #0003;animation:mail-reader-arrive 200ms ease;background:var(--surface)}
+  .workspace>.mail:not(.reading):not(.composing)>.reader:not(.reader-window){display:none}
+  .workspace>.mail.reading:not(.mail-windowed)>.messages,.workspace>.mail.composing>.messages{display:none}
+  .workspace>.mail.reading>.reader:not(.reader-window){display:flex;min-height:65dvh}
   .workspace>.mail.mobile-folders-open:not(.reading)>.folders{inset:0 auto 0 0;min-height:0;max-height:none;overflow:auto}
   .workspace>.mail.mobile-folders-open>.folders{width:min(310px,92%)}
   .workspace>header{padding:10px 14px}

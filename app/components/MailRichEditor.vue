@@ -2,6 +2,7 @@
 import { Editor, EditorContent } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 import { Node } from '@tiptap/core'
+import {createSignatureWriter} from '../utils/mail-signature-writer'
 import { MailSpan, MailStyles, MailStyledText, MailStyledBlock } from '../utils/mail-editor-formatting'
 import Image from '@tiptap/extension-image'
 import {TableKit} from '@tiptap/extension-table'
@@ -33,13 +34,12 @@ onMounted(()=>{
 })
 watch(()=>props.disabled,value=>editor.value?.setEditable(!value))
 onBeforeUnmount(()=>editor.value?.destroy())
-function applySignature(previous:string,next:string,html?:string){
-  const instance=editor.value;if(!instance)return false
-  let position=-1,size=0,current=''
-  instance.state.doc.descendants((node,pos)=>{if(node.type.name==='mailSignature'){position=pos;size=node.nodeSize;current=node.textContent;return false}})
-  if(position<0)return false
-  if(previous&&current.replace(/\s/g,'')!==('-- '+previous).replace(/\s/g,''))return false
-  instance.chain().insertContentAt({from:position,to:position+size},`<div data-ntl-signature>${html?paragraphs('-- ')+html:next?paragraphs('-- \n'+next):''}</div>`).run();publish();return true
+const writeSignature=createSignatureWriter()
+function applySignature(next:string,html?:string){
+  const instance=editor.value
+  if(!instance)return false
+  const content=html?paragraphs('-- ')+html:next?paragraphs('-- \n'+next):''
+  return writeSignature(instance,content)
 }
 function applyLink(){
   const value=linkUrl.value.trim();linkError.value=''

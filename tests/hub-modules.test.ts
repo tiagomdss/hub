@@ -18,8 +18,8 @@ test('mail/calendar/contacts ship together and optional modules fail closed',()=
 
 test('parked file and PST modules have navigation, rendering and background guards',()=>{
   const app=readFileSync(new URL('../app/app.vue',import.meta.url),'utf8')
-  assert.match(app,/v-if="modules\.pst"[^>]*aria-label="Arquivo PST"/)
-  assert.match(app,/v-if="modules\.files&&connected"[^>]*aria-label="Arquivos"/)
+  assert.match(app,/availableHubApps\(modules\)/)
+  assert.match(app,/<HubAppLauncher :apps="launcherApps"/)
   assert.match(app,/<LazyHubFiles v-if="modules\.files&&connected/)
   assert.match(app,/<LazyHubPst v-if="modules\.pst&&/)
   const plugin=readFileSync(new URL('../server/plugins/office-smb.ts',import.meta.url),'utf8')

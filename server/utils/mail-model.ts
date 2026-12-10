@@ -1,14 +1,16 @@
 export type SoapNode = Record<string, any>
 export function list<T>(value: T | T[] | undefined): T[] { return value == null ? [] : Array.isArray(value) ? value : [value] }
-export function folders(root: SoapNode, ancestors: string[] = []): { id: string; name: string; unread: number; ancestors: string[] }[] {
-  const nodes=new Map<string,{id:string;name:string;unread:number;parent?:string}>()
+export function folders(root: SoapNode, ancestors: string[] = []): { id: string; name: string; unread: number; total?: number; ancestors: string[] }[] {
+  const nodes=new Map<string,{id:string;name:string;unread:number;total?:number;parent?:string}>()
   function collect(node:SoapNode,parent?:string){
     for(const f of list<SoapNode>(node.folder)){
       const id=String(f.id)
       if(id==='14'||(f.view&&f.view!=='message'))continue
       const visible=/^\d+$/.test(id)&&id!=='1'
       const explicit=f.l===undefined||f.l===null?undefined:String(f.l)
-      if(visible)nodes.set(id,{id,name:folderName(id,String(f.name)),unread:Number(f.u||0),parent:explicit??parent})
+      // Carbonio GetFolder: n = message count (u = unread, i4n includes IMAP-deleted).
+      const count=typeof f.n==='number'||(typeof f.n==='string'&&/^\d+$/.test(f.n))?Number(f.n):NaN
+      if(visible)nodes.set(id,{id,name:folderName(id,String(f.name)),unread:Number(f.u||0),...(Number.isSafeInteger(count)&&count>=0?{total:count}:{}),parent:explicit??parent})
       collect(f,visible?id:parent)
     }
   }
