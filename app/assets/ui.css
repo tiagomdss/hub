@@ -1,0 +1,79 @@
+/* Omit Preflight during migration: legacy mail/editor styles own their reset. */
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+@import '@nuxt/ui';
+
+@theme {
+  --font-sans: 'DM Sans', sans-serif;
+  --animate-hub-content-arrive: hub-content-arrive 200ms ease-out;
+  @keyframes hub-content-arrive {
+    from { opacity:.3; transform:translateY(6px); }
+    to { opacity:1; transform:translateY(0); }
+  }
+  --animate-settings-arrive: settings-arrive 180ms ease-out both;
+  @keyframes settings-arrive {
+    from { transform:translateY(3px); }
+    to { transform:translateY(0); }
+  }
+  --animate-mail-send-plane: mail-send-plane 1250ms cubic-bezier(.35,.02,.5,1) both;
+  --animate-mail-flight-ripple: mail-flight-ripple 600ms ease-out both;
+  @keyframes mail-send-plane {
+    0% { opacity:0; transform:translate(-50%,-50%) scale(.5) rotate(-15deg); }
+    15% { opacity:1; transform:translate(-50%,-50%) scale(1) rotate(0); }
+    45% { opacity:1; transform:translate(8vw,-9vh) scale(1.05) rotate(8deg); }
+    100% { opacity:0; transform:translate(calc(50vw + 80px),calc(-50vh - 80px)) scale(.6) rotate(12deg); }
+  }
+  @keyframes mail-flight-ripple {
+    from { opacity:.5; transform:translate(-50%,-50%) scale(.4); }
+    to { opacity:0; transform:translate(-50%,-50%) scale(2.2); }
+  }
+}
+
+@utility settings-nav-motion {
+  transition: background-color 180ms ease-out, color 180ms ease-out, border-color 180ms ease-out;
+}
+
+@utility hub-workspace {
+  & :is(button,a):focus-visible { @apply outline-2 outline-offset-3 outline-(--blue); }
+  & .search-filter-panel :is(input,select) { @apply max-[760px]:min-h-11 max-[760px]:text-base; }
+  & .pagination { @apply max-[760px]:flex-wrap; }
+  & .reader-content { @apply min-w-0 animate-hub-content-arrive [overflow-wrap:anywhere]; }
+}
+
+@utility hub-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb,var(--muted) 45%,transparent) transparent;
+  &::-webkit-scrollbar { width:8px; height:8px; }
+  &::-webkit-scrollbar-track { background:transparent; }
+  &::-webkit-scrollbar-thumb {
+    background:color-mix(in srgb,var(--muted) 45%,transparent);
+    border:2px solid transparent;
+    background-clip:padding-box;
+    border-radius:999px;
+  }
+}
+
+:root[data-reduced-motion=true] .sent-flight { display:none; }
+
+:root {
+  --event-appointment: #3978ce;
+  --event-meeting: #238278;
+  --event-reminder: #b5732f;
+  --event-focus: #647890;
+  --calendar-today: var(--ink);
+  --ui-primary: var(--blue);
+  --ui-bg: var(--bg);
+  --ui-bg-elevated: var(--surface);
+  --ui-bg-muted: var(--soft);
+  --ui-bg-accented: var(--soft);
+  --ui-border: var(--line);
+  --ui-border-accented: var(--line);
+  --ui-text: var(--ink);
+  --ui-text-highlighted: var(--ink);
+  --ui-text-muted: var(--muted);
+  --ui-text-dimmed: var(--muted);
+  --ui-text-toned: var(--ink);
+  --ui-text-inverted: var(--bg);
+  --ui-border-muted: var(--line);
+}

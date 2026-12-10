@@ -1,0 +1,49 @@
+{
+  "name": "hub-ntl",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
+  },
+  "scripts": {
+    "dev": "nuxt dev --host 127.0.0.1 --port 8772",
+    "build": "nuxt build",
+    "typecheck": "nuxt typecheck",
+    "test": "node --experimental-strip-types --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@hiraokahypertools/pst-extractor": "0.5.0-alpha.2",
+    "@iconify-json/lucide": "^1.2.149",
+    "@nuxt/ui": "^4.12.0",
+    "@tiptap/core": "^3.32.0",
+    "@tiptap/extension-image": "^3.32.0",
+    "@tiptap/extension-table": "^3.32.0",
+    "@tiptap/pm": "^3.32.0",
+    "@tiptap/starter-kit": "^3.32.0",
+    "@tiptap/vue-3": "^3.32.0",
+    "@vueuse/core": "^15.0.0",
+    "@vueuse/nuxt": "^15.0.0",
+    "livekit-client": "^2.23.0",
+    "livekit-server-sdk": "^2.19.1",
+    "mailparser": "^3.9.47",
+    "mysql2": "^3.24.6",
+    "nuxt": "4.6.2",
+    "openid-client": "6.8.8",
+    "sanitize-html": "^2.18.1",
+    "tailwindcss": "^4.3.3",
+    "vue": "^3.5.0",
+    "vue-router": "^4.6.0",
+    "ws": "^8.22.0"
+  },
+  "devDependencies": {
+    "@livekit/rtc-node": "^1.1.0",
+    "@resvg/resvg-js": "^2.6.2",
+    "@types/mailparser": "^3.9.0",
+    "@types/node": "^22.0.0",
+    "@types/sanitize-html": "^2.16.2",
+    "@types/ws": "^8.18.2",
+    "jsdom": "^26.1.0",
+    "typescript": "^5.9.0",
+    "vue-tsc": "^3.1.0"
+  }
+}

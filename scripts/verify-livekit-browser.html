@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><title>Hub · Validação sintética de chamadas</title>
+<style>body{font:17px/1.7 sans-serif;max-width:800px;margin:60px auto;padding:24px;background:#111820;color:#e6eef7}button{padding:14px 22px;border:0;border-radius:12px;cursor:pointer}pre{white-space:pre-wrap}video{width:240px;border-radius:12px;margin:12px}</style>
+<h1>Validação local de mídia</h1><p>Duas conexões no navegador, tom e imagens gerados. Nenhum microfone, câmera, tela real ou alto-falante é usado.</p>
+<button id="start">Iniciar teste sintético</button><pre id="status" role="status">Pronto para testar.</pre><div id="videos"></div>
+<script src="/sdk.js"></script><script>
+/*CONFIG*/
+const {Room,RoomEvent,Track}=LivekitClient,rooms=[],streams=[],contexts=[],tracks=[]
+let timer,frameTimer,done=false
+const status=document.querySelector('#status'),received={audio:0,camera:0,screen:0}
+async function cleanup(){clearTimeout(timer);clearInterval(frameTimer);for(const stream of streams)for(const track of stream.getTracks())track.stop();for(const context of contexts)await context.close();for(const room of rooms)await room.disconnect()}
+async function fail(error){if(done)return;done=true;status.textContent='FAIL: '+String(error?.message||error).replace(/eyJ[\w.-]+/g,'[token]').replace(/\?\S+/g,'?[redacted]');await cleanup()}
+document.querySelector('#start').onclick=async()=>{
+  document.querySelector('#start').disabled=true;status.textContent='Conectando duas sessões WebRTC…'
+  timer=setTimeout(()=>void fail(new Error('Tempo limite de conexão/mídia')),45000)
+  const context=new AudioContext();contexts.push(context);await context.resume()
+  try{
+    const sender=new Room(),receiver=new Room();rooms.push(sender,receiver)
+    receiver.on(RoomEvent.TrackSubscribed,(track,publication)=>{
+      tracks.push({track,source:publication.source})
+      if(track.kind==='video'){const video=track.attach();video.muted=true;video.autoplay=true;document.querySelector('#videos').append(video);void video.play().catch(()=>{})}
+    })
+    await receiver.connect(config.url,config.tokens[1],{websocketTimeout:10000,peerConnectionTimeout:15000})
+    await sender.connect(config.url,config.tokens[0],{websocketTimeout:10000,peerConnectionTimeout:15000})
+    status.textContent='Conectado. Publicando mídia sintética…'
+    const destination=context.createMediaStreamDestination(),tone=context.createOscillator(),gain=context.createGain();tone.frequency.value=440;gain.gain.value=.05;tone.connect(gain);gain.connect(destination);tone.start();streams.push(destination.stream)
+    await sender.localParticipant.publishTrack(destination.stream.getAudioTracks()[0],{source:Track.Source.Microphone})
+    const canvases=[]
+    for(const source of [Track.Source.Camera,Track.Source.ScreenShare]){const canvas=document.createElement('canvas');canvas.width=320;canvas.height=180;canvases.push(canvas);const stream=canvas.captureStream(15);streams.push(stream);await sender.localParticipant.publishTrack(stream.getVideoTracks()[0],{source})}
+    let frame=0
+    frameTimer=setInterval(()=>{for(const canvas of canvases){const c=canvas.getContext('2d');c.fillStyle=frame%2?'#2064b4':'#42b0a0';c.fillRect(0,0,320,180);c.fillStyle='#fff';c.fillText('Hub synthetic '+frame,30,90)}frame++},65)
+    while(!done){
+      for(const {track,source} of tracks){const report=await track.getRTCStatsReport();report?.forEach(stat=>{if(stat.type!=='inbound-rtp')return;if(source===Track.Source.Microphone)received.audio=Math.max(received.audio,stat.packetsReceived||0);if(source===Track.Source.Camera)received.camera=Math.max(received.camera,stat.framesDecoded||0);if(source===Track.Source.ScreenShare)received.screen=Math.max(received.screen,stat.framesDecoded||0)})}
+      status.textContent='Recebidos: '+JSON.stringify(received)
+      if(received.audio>=10&&received.camera>=5&&received.screen>=5){done=true;status.textContent='PASS: duas sessões WebRTC receberam áudio, vídeo de câmera e compartilhamento sintéticos. '+JSON.stringify(received);await cleanup();break}
+      await new Promise(resolve=>setTimeout(resolve,300))
+    }
+  }catch(error){await fail(error)}
+}
+window.addEventListener('pagehide',()=>void cleanup())
+</script></html>

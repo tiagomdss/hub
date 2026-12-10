@@ -1,0 +1,134 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: beta
+  namespace: srv
+  labels:
+    app: beta
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: beta
+  template:
+    metadata:
+      labels:
+        app: beta
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/hostname: k8s-worker-003
+      hostAliases:
+        - ip: 172.20.10.10
+          hostnames:
+            - dc01.int.ntl.com.br
+        - ip: 172.20.10.51
+          hostnames:
+            - mysql-storage
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: beta
+          # This release was built separately and imported on worker .23.
+          image: docker.io/library/beta:9bf0798
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 3000
+          envFrom:
+            - configMapRef:
+                name: beta-config
+            - secretRef:
+                name: beta-private
+          env:
+            - name: NUXT_PUBLIC_MODULES_CHAT
+              value: 'false'
+            - name: NUXT_PUBLIC_MODULES_CALLS
+              value: 'false'
+            - name: NUXT_PUBLIC_MODULES_FILES
+              value: 'false'
+            - name: NUXT_PUBLIC_MODULES_PST
+              value: 'false'
+            - name: NUXT_SSO_ENABLED
+              value: 'true'
+            - name: NUXT_SSO_ISSUER
+              value: https://sso.ntl.com.br/realms/ucs
+            - name: NUXT_SSO_ORIGIN
+              value: https://beta.ntl.com.br
+            - name: NUXT_SSO_CLIENT_ID
+              value: beta-mail
+            - name: NUXT_SSO_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: beta-sso-private
+                  key: NUXT_SSO_CLIENT_SECRET
+            - name: NUXT_SSO_MAIL_KEYS
+              valueFrom:
+                secretKeyRef:
+                  name: beta-sso-private
+                  key: NUXT_SSO_MAIL_KEYS
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: '1'
+              memory: 1Gi
+          startupProbe:
+            httpGet:
+              path: /api/health/live
+              port: http
+            failureThreshold: 30
+            periodSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /api/health/live
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /api/health/ready
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: trusted-directory-ca
+              mountPath: /run/beta-trust
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: trusted-directory-ca
+          secret:
+            secretName: beta-trust
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: beta-service
+  namespace: srv
+spec:
+  type: ClusterIP
+  selector:
+    app: beta
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

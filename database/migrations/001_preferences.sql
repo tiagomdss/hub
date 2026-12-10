@@ -1,0 +1,13 @@
+CREATE TABLE IF NOT EXISTS hub_schema_migrations (
+  version INT UNSIGNED NOT NULL PRIMARY KEY,
+  applied_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+);
+CREATE TABLE IF NOT EXISTS hub_user_preferences (
+  user_key CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  namespace VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  payload JSON NOT NULL,
+  version INT UNSIGNED NOT NULL DEFAULT 1,
+  updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (user_key, namespace)
+);
+INSERT IGNORE INTO hub_schema_migrations (version) VALUES (1);

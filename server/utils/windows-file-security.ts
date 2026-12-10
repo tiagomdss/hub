@@ -1,0 +1,20 @@
+import {execFile} from 'node:child_process'
+import {promisify} from 'node:util'
+import {resolve,relative,isAbsolute} from 'node:path'
+const run=promisify(execFile)
+function within(root:string,path:string){const full=resolve(path),part=relative(resolve(root),full);if(!part||part==='..'||part.startsWith('..\\')||part.startsWith('../')||isAbsolute(part))throw Object.assign(Error('Outside root'),{code:'EACCES'});return full}
+async function powershell(command:string,env:Record<string,string>){
+  try{await run('powershell.exe',['-NoProfile','-NonInteractive','-Command',"$ErrorActionPreference='Stop'; $env:PSModulePath=Join-Path $PSHOME 'Modules'; "+command],{windowsHide:true,timeout:20000,env:{...process.env,...env}})}catch(error:any){throw Object.assign(Error('Não foi possível preservar a segurança NTFS.',{cause:error}),{code:error.code===71?'ESTALE':'EACCES'})}
+}
+export function windowsNetworkRoot(root:string){return process.platform==='win32'&&root.startsWith('\\\\')}
+export async function privateArchive(root:string,path:string){
+  const target=within(root,path)
+  await powershell("$sid=(Get-Acl -LiteralPath $env:BETA_SECURITY_TARGET).GetOwner([System.Security.Principal.SecurityIdentifier]); $acl=New-Object System.Security.AccessControl.DirectorySecurity; $acl.SetOwner($sid); $acl.SetAccessRuleProtection($true,$false); $rule=New-Object System.Security.AccessControl.FileSystemAccessRule($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow'); $acl.AddAccessRule($rule); Set-Acl -LiteralPath $env:BETA_SECURITY_TARGET -AclObject $acl; if(!(Get-Acl -LiteralPath $env:BETA_SECURITY_TARGET).AreAccessRulesProtected){throw 'ACL not protected'}",{BETA_SECURITY_TARGET:target})
+}
+export async function replacePreservingSecurity(root:string,stage:string,target:string,backup:string,baseline:string){
+  if(!/^[a-f0-9]{64}$/.test(baseline))throw Object.assign(Error('Invalid version'),{code:'ESTALE'})
+  await powershell("$acl=Get-Acl -LiteralPath $env:BETA_SECURITY_TARGET; $acl | Export-Clixml -LiteralPath ($env:BETA_SECURITY_BACKUP+'.acl'); $expectedAcl=$acl.GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::Access); $stream=[System.IO.File]::Open($env:BETA_SECURITY_TARGET,[System.IO.FileMode]::Open,[System.IO.FileAccess]::Read,([System.IO.FileShare]::Read -bor [System.IO.FileShare]::Delete)); try { $sha=[System.Security.Cryptography.SHA256]::Create(); $hash=([BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-','').ToLowerInvariant(); if($hash -ne $env:BETA_EXPECTED_HASH){exit 71}; try { [System.IO.File]::Replace($env:BETA_SECURITY_SOURCE,$env:BETA_SECURITY_TARGET,$env:BETA_SECURITY_BACKUP,$false); Set-Acl -LiteralPath $env:BETA_SECURITY_TARGET -AclObject $acl; $actualAcl=(Get-Acl -LiteralPath $env:BETA_SECURITY_TARGET).GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::Access); if($expectedAcl -ne $actualAcl){throw 'ACL mismatch'}; $backupHash=([BitConverter]::ToString($sha.ComputeHash([System.IO.File]::ReadAllBytes($env:BETA_SECURITY_BACKUP)))).Replace('-','').ToLowerInvariant(); if($backupHash -ne $env:BETA_EXPECTED_HASH){[System.IO.File]::Replace($env:BETA_SECURITY_BACKUP,$env:BETA_SECURITY_TARGET,$env:BETA_SECURITY_SOURCE,$false); Set-Acl -LiteralPath $env:BETA_SECURITY_TARGET -AclObject $acl; exit 71} } catch { if([System.IO.File]::Exists($env:BETA_SECURITY_BACKUP)){[System.IO.File]::Replace($env:BETA_SECURITY_BACKUP,$env:BETA_SECURITY_TARGET,$env:BETA_SECURITY_SOURCE,$false); Set-Acl -LiteralPath $env:BETA_SECURITY_TARGET -AclObject $acl}; throw } } finally { $stream.Dispose() }",{BETA_SECURITY_SOURCE:within(root,stage),BETA_SECURITY_TARGET:within(root,target),BETA_SECURITY_BACKUP:within(root,backup),BETA_EXPECTED_HASH:baseline})
+}
+export async function movePreservingSecurity(root:string,source:string,target:string,directory=false){
+  await powershell(directory?'[System.IO.Directory]::Move($env:BETA_SECURITY_SOURCE,$env:BETA_SECURITY_TARGET)':'[System.IO.File]::Move($env:BETA_SECURITY_SOURCE,$env:BETA_SECURITY_TARGET)',{BETA_SECURITY_SOURCE:within(root,source),BETA_SECURITY_TARGET:within(root,target)})
+}

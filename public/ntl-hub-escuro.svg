@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-labelledby="title">
+  <title id="title">NTL Hub - modo escuro</title>
+  <g fill="none" stroke="#FFFFFF" stroke-width="56" stroke-linecap="square" stroke-linejoin="round">
+    <path d="M224 326v344m0-128c0-108 136-108 136 0v128"/>
+    <path d="M436 464v132c0 100 136 100 136 0V464" stroke="#8BB3FF"/>
+    <path d="M648 326v344m0-100c0-140 160-140 160 0s-160 140-160 0"/>
+  </g>
+</svg>

@@ -1,0 +1,15 @@
+.rail{gap:12px}.rail>.hub-logo{margin-bottom:14px}.rail>button{display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;min-width:44px;min-height:44px;padding:0;line-height:1}.rail>button>svg{display:block;width:22px;height:22px;margin:0}
+:root[data-hub-colors=protanopia],:root[data-hub-colors=deuteranopia]{--event-meeting:#0072b2;--event-appointment:#8a6815;--event-reminder:#b35100;--event-focus:#786b9c}
+:root[data-hub-colors=tritanopia]{--event-meeting:#087f70;--event-appointment:#b44c66;--event-reminder:#926100;--event-focus:#647890}
+:root[data-contrast=true]{--muted:var(--ink);--line:var(--ink)}
+:root[data-large-text=true] .shell{zoom:1.15}
+:root[data-underline-links=true] a{text-decoration:underline!important;text-underline-offset:3px}
+/* Keep completion events for Vue transitions, regardless of where motion was disabled. */
+:root:is([data-reduced-motion=true],[data-mail-animations=false]):not([data-interface-recovery=true]) *,
+:root:is([data-reduced-motion=true],[data-mail-animations=false]):not([data-interface-recovery=true]) *::before,
+:root:is([data-reduced-motion=true],[data-mail-animations=false]):not([data-interface-recovery=true]) *::after{animation-duration:1ms!important;animation-delay:0ms!important;animation-iteration-count:1!important;transition-duration:1ms!important;transition-delay:0ms!important;scroll-behavior:auto!important}
+@media(prefers-reduced-motion:reduce){
+  :root:not([data-interface-recovery=true]) *,
+  :root:not([data-interface-recovery=true]) *::before,
+  :root:not([data-interface-recovery=true]) *::after{animation-duration:1ms!important;animation-delay:0ms!important;animation-iteration-count:1!important;transition-duration:1ms!important;transition-delay:0ms!important;scroll-behavior:auto!important}
+}

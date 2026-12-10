@@ -1,0 +1,37 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {ChatCallSignals} from '../server/utils/chat-call-signals.ts'
+test('audio/video invites target members only and media requires explicit acceptance',()=>{
+  const calls=new ChatCallSignals(),audio=calls.start('room','Team','a','Alice',false,['a','b'],0)
+  assert.equal(calls.list('b',1)[0]?.video,false)
+  assert.equal(calls.list('outsider',1).length,0)
+  assert.throws(()=>calls.media(audio.id,'b','room',1))
+  assert.throws(()=>calls.change(audio.id,'outsider','accept',1))
+  assert.throws(()=>calls.media(audio.id,'a','other-room',1))
+  calls.change(audio.id,'b','accept',2)
+  assert.equal(calls.media(audio.id,'b','room',3).video,false)
+  assert.equal(calls.list('a',3)[0]?.status,'active')
+  calls.change(audio.id,'b','end',4)
+  assert.equal(calls.list('a',5).length,0)
+  const video=calls.start('room','Team','a','Alice',true,['a','b'],6)
+  assert.equal(video.video,true)
+})
+test('ringing expires, caller can cancel, declined recipients disappear and busy calls are rejected',()=>{
+  const calls=new ChatCallSignals(),call=calls.start('room','Team','a','Alice',false,['a','b','c'],0)
+  assert.throws(()=>calls.start('other','Other','b','Bob',true,['b','d'],1))
+  calls.change(call.id,'b','decline',2)
+  assert.equal(calls.list('b',3).length,0)
+  assert.equal(calls.list('c',3).length,1)
+  calls.change(call.id,'a','end',4)
+  assert.equal(calls.list('c',5).length,0)
+  const next=calls.start('room','Team','a','Alice',false,['a','b'],10)
+  assert.equal(calls.list('b',45011).length,0)
+  assert.throws(()=>calls.change(next.id,'b','accept',45012))
+})
+test('unanswered group invitations still expire after another member accepts',()=>{
+  const calls=new ChatCallSignals(),call=calls.start('room','Team','a','Alice',false,['a','b','c'],0)
+  calls.change(call.id,'b','accept',1)
+  assert.equal(calls.list('c',45001).length,0)
+  assert.equal(calls.list('a',45001).length,1)
+  assert.throws(()=>calls.change(call.id,'c','accept',45001))
+})

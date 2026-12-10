@@ -1,0 +1,15 @@
+# Local call signaling
+
+Phone starts audio-only; video starts audio and video. The receiver gets a global Hub dialog while their session is connected, including when using Mail, Calendar or Contacts. Accepting opens a device preparation screen; no hardware is acquired until the user explicitly joins with the corresponding device enabled. Audio-only media tokens permit microphone publication only, not camera or screen.
+
+Session-derived UDM UUIDs and room membership authorize signaling. Invite recipients come from the database, never from browser-provided user IDs. Only the caller and recipients who accepted can obtain a short-lived media token. Each invitation has a distinct media room. Origin checks and write budgets apply. Busy participants are rejected. Ringing expires after 45 seconds; active signaling expires after two hours. Declining or leaving the last recipient ends the invitation, and the caller may cancel it for everyone.
+
+Active invitations are bounded, single-process, in-memory local state. They disappear on backend restart. Call history is separately persisted in `hub_chat_calls` and `hub_chat_call_participants` (migration 005), recording invitation type, caller, recipient snapshots, acceptance/refusal/leave and ending. History queries are scoped to the authenticated participant and return at most 100 recent entries. Expired unanswered incoming invitations appear as missed; accepted calls without a live signal after restart appear interrupted, not connected. No media duration or recording is inferred from accepting an invitation. Calls made before migration 005 cannot be reconstructed.
+
+Notifications are synchronized through authenticated HTTP after room-scoped WebSocket invalidations and on reconnect. No push notification is promised for a closed/offline browser; no OS notification permission is requested. Real-device WebRTC media validation remains incomplete. This does not establish reliable production audio/video quality, cross-replica signaling, or end-to-end encryption.
+
+## Local Validation (2026-10-20)
+
+`verify-livekit-browser.mjs` serves a temporary loopback-only test page for 120 seconds. It uses two short-lived synthetic room tokens, a generated tone and two generated canvas tracks; no physical devices, real screen or speaker playback are used. The temporary room is deleted on shutdown. In Microsoft Edge, the receiver observed 34 audio packets and 8 decoded frames for each of camera-source and screen-source video. The integrated browser instead failed during `RTCPeerConnection.setConfiguration`; the native Node RTC test still times out. These are distinct test results, not a claim that every browser works. Device permissions, real hardware, two-person quality and actual screen sharing still require human validation.
+
+Incoming calls now use a low-volume locally generated two-pulse ringtone. It stops when the invitation disappears or is silenced and is cleaned up on unmount. Browsers may require prior interaction; the dialog provides an explicit enable-sound button if audio is blocked. No autoplay protection is bypassed and no notification permission is requested.
