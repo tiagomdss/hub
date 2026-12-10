@@ -5,14 +5,30 @@ import { pt_br } from '@nuxt/ui/locale'
 import { useEventListener, useMediaQuery } from '@vueuse/core'
 import {mailFolderGroups} from '~~/shared/mail-folder-tree'
 import {mailCorrespondent} from '~~/shared/mail-correspondent'
+import {mailPageLabel} from '~~/shared/mail-page-label'
 import {mailDragIds} from '~~/shared/mail-drag'
 import {mailDragPreview} from '~/utils/mail-drag-preview'
 import {displayPersonName} from '~~/shared/person-name'
 const {confirm:confirmDialog,active:dialogActive}=useHubDialog()
 import {mailNotification} from '~~/shared/notification-preview'
 import {hubDayRange,hasDayCommitments,type DaySummaryData} from '~~/shared/hub-day'
-const activeApp=ref<'mail'|'calendar'|'contacts'|'chat'|'files'|'pst'>('mail');
+import {availableHubApps,hubApps,resolveHubApp,type HubAppId} from '~~/shared/hub-apps'
+import type {ExternalHubApp} from '~~/shared/external-hub-app'
+const nativeApp = ref<HubAppId>('mail')
+const externalNav = useExternalHubNavigation({
+  catalog: id => $fetch<{apps:ExternalHubApp[]}>('/api/hub/external-apps', {query:id ? {id} : undefined, retry:0, timeout:8000, cache:'no-store'}),
+  hash: () => window.location.hash,
+  origin: () => window.location.origin,
+  replaceWithMail: () => {
+    nativeApp.value = 'mail'
+    history.replaceState(history.state,'',window.location.pathname+window.location.search+'#correio')
+  }
+})
+const {apps:externalApps,active:externalApp,opening:externalOpening} = externalNav
+const activeApp = computed(() => externalApp.value ? 'app/' + externalApp.value.id : externalOpening.value ? 'app/pending' : nativeApp.value)
 const modules=useHubModules()
+const launcherApps=computed(()=>availableHubApps(modules))
+const currentApp=computed(()=>externalApp.value ?? hubApps.find(app=>app.id===nativeApp.value) ?? hubApps[0])
 const ssoAvailable=ref(false),ssoBusy=ref(false)
 onMounted(async()=>{
   const url=new URL(window.location.href)
@@ -37,7 +53,6 @@ const realtimeChat=useChatRealtime()
 onMounted(()=>watch(()=>[connected.value,email.value] as const,([online,account])=>{if(modules.chat&&online&&account)realtimeChat.start(account);else realtimeChat.reset()},{immediate:true}))
 onBeforeUnmount(()=>realtimeChat.reset())
 const calendarEditing=ref(false);
-const appNames={mail:'Correio',calendar:'Calendário',contacts:'Contatos',chat:'Chat',files:'Arquivos',pst:'Arquivo PST'};
 const showDaySummary=ref(false);
 const daySummaryData=ref<DaySummaryData|null>(null)
 let summarySequence=0
@@ -53,18 +68,44 @@ async function dailySummary(force=false){
     showDaySummary.value=true
   }catch{/* Automatic summaries must never interrupt login on a failed calendar query. */}
 }
-function syncHubApp(){if(window.location.hash==='#chat'&&!modules.chat||window.location.hash==='#arquivos'&&!modules.files||window.location.hash==='#pst'&&!modules.pst){history.replaceState(history.state,'',window.location.pathname+window.location.search+'#correio');activeApp.value='mail';return}activeApp.value=window.location.hash==='#pst'?'pst':window.location.hash==='#arquivos'?'files':window.location.hash==='#chat'?'chat':window.location.hash==='#calendario'?'calendar':window.location.hash==='#contatos'?'contacts':'mail'}
-function openHubApp(app:'mail'|'calendar'|'contacts'|'chat'|'files'|'pst'){if(app==='chat'&&!modules.chat||app==='files'&&!modules.files||app==='pst'&&!modules.pst)return;activeApp.value=app;window.location.hash=app==='pst'?'pst':app==='files'?'arquivos':app==='chat'?'chat':app==='calendar'?'calendario':app==='contacts'?'contatos':'correio'}
-onMounted(()=>{syncHubApp();window.addEventListener('hashchange',syncHubApp)});
-onBeforeUnmount(()=>window.removeEventListener('hashchange',syncHubApp));
-useHead(()=>({title:appNames[activeApp.value]+' | Beta'}));
+function syncHubApp(){
+  const hash=window.location.hash
+  if(externalNav.syncHash(hash)){nativeApp.value='mail';return}
+  const app=resolveHubApp(hash,modules)
+  if(hash && hash!==app.hash && hubApps.some(item=>item.hash===hash))history.replaceState(history.state,'',window.location.pathname+window.location.search+app.hash)
+  nativeApp.value=app.id
+}
+function openHubApp(id:HubAppId){
+  const app=launcherApps.value.find(item=>item.id===id)
+  if(!app)return
+  externalNav.syncHash(app.hash)
+  nativeApp.value=app.id
+  if(window.location.hash!==app.hash)window.location.hash=app.hash
+}
+function openExternalApp(id:string){
+  if(!externalApps.value.some(app=>app.id===id && app.mode==='embed'))return
+  const hash='#app/'+id
+  if(window.location.hash!==hash)window.location.hash=hash
+}
+onMounted(()=>{
+  watch(()=>connected.value ? email.value : '', account=>{void externalNav.setAccount(account)}, {immediate:true, flush:'sync'})
+  syncHubApp();window.addEventListener('hashchange',syncHubApp)
+});
+onBeforeUnmount(()=>{window.removeEventListener('hashchange',syncHubApp);externalNav.dispose()});
+useHead(()=>({title:currentApp.value.label+' | Hub NTL'}));
 const { preferences: mailPreferences,restore:restoreMailPreferences } = useMailPreferences();
 const accountHub=useAccountSettings();
 useHubTheme();
 useHubAccessibility();
 const readerMinimized=ref(false),readerExpanded=ref(false);
 const mobileFoldersOpen=ref(false);
-const compactMail=useMediaQuery('(max-width: 1360px)')
+const compactMail=useMediaQuery('(max-width: 760px)')
+const notebookFoldersCollapsed=ref(false)
+async function toggleNotebookFolders(collapsed:boolean){
+  notebookFoldersCollapsed.value=collapsed
+  await nextTick()
+  document.getElementById(collapsed?'notebook-folders-show':'notebook-folders-hide')?.focus()
+}
 const mailDrawerBlocking=computed(()=>compactMail.value&&mobileFoldersOpen.value&&!draggedMessages.value.length)
 function closeReader(){selected.value=null;conversationId.value='';++messageSequence;++conversationSequence;readerMinimized.value=false;readerExpanded.value=false}
 const checkedMessages=ref<string[]>([]);
@@ -187,7 +228,7 @@ async function managedMessages(warning?:string){if(warning)actionNotice.value=wa
 const conversationMessages = ref<Message[]>([]), conversationId = ref(''), conversationMore = ref(false), conversationBusy = ref(false);
 let conversationSequence = 0;
 watch(() => mailPreferences.value.grouped, () => { if (connected.value) { offset.value=0; void load(); } });
-type Folder = { id: string; name: string; unread: number; ancestors: string[] };
+type Folder = { id: string; name: string; unread: number; total?: number; ancestors: string[] };
 const folderSearch = ref(""),organizeFolders = ref(false);
 const sortFolders=computed({get:()=>accountHub.settings.value.folders.sort,set:(sort:boolean)=>{void accountHub.update({folders:{...accountHub.settings.value.folders,sort}})}});
 const collapsedFolders=computed({get:()=>accountHub.settings.value.folders.collapsed,set:(collapsed:string[])=>{void accountHub.update({folders:{...accountHub.settings.value.folders,collapsed}})}});
@@ -374,37 +415,53 @@ async function clearMailSearch() {
   offset.value = 0;
   await load();
 }
+const pageReady=ref(false)
+const pageSummary=computed(()=>mailPageLabel({
+  offset:offset.value,length:messages.value.length,more:more.value,
+  grouped:mailPreferences.value.grouped && folder.value!=='6',
+  filtered:searchActive.value,folderTotal:folders.value.find(item=>item.id===folder.value)?.total
+}))
+function fetchMessagePage(){
+  const active=appliedFilters.value
+  return $fetch<{messages:Message[];more:boolean}>('/api/mail/messages',{
+    query:{folder:folder.value,offset:offset.value,grouped:mailPreferences.value.grouped?'1':'0',
+      q:appliedSearch.value,field:appliedField.value,...active,
+      unread:active.unread?'1':'0',attachment:active.attachment?'1':'0'},retry:0,timeout:20000})
+}
 let loadSequence = 0,
   messageSequence = 0;
 let readRefreshSequence=0;
 const lastBackgroundUpdate=ref(''),refreshingMailbox=ref(false);
 async function backgroundRefresh(){
   if(!connected.value||busy.value||selectionMode.value||pendingFolder.value!==null||actionConfirmation.value)return;
-  const listing=loadSequence,account=email.value,active=appliedFilters.value;
+  const listing=loadSequence,reads=readRefreshSequence,account=email.value;
   refreshingMailbox.value=true;
   try{
-    const result=await $fetch<{messages:Message[];more:boolean}>('/api/mail/messages',{query:{folder:folder.value,offset:offset.value,grouped:mailPreferences.value.grouped?'1':'0',q:appliedSearch.value,field:appliedField.value,...active,unread:active.unread?'1':'0',attachment:active.attachment?'1':'0'},timeout:20000,retry:0});
-    const updatedFolders=await $fetch<Folder[]>('/api/mail/folders',{timeout:20000,retry:0});
-    if(listing!==loadSequence||!connected.value||email.value!==account||selectionMode.value)return;
+    const [result,updatedFolders]=await Promise.all([fetchMessagePage(),$fetch<Folder[]>('/api/mail/folders',{timeout:20000,retry:0})]);
+    if(listing!==loadSequence||reads!==readRefreshSequence||!connected.value||email.value!==account||selectionMode.value)return;
     const previous=new Set(messages.value.map(m=>m.id)),latest=Math.max(0,...messages.value.map(m=>m.date));
     const incoming=folder.value==='2'&&offset.value===0&&!searchActive.value?result.messages.filter(m=>!previous.has(m.id)&&m.date>latest):[];
-    messages.value=result.messages;more.value=result.more;folders.value=updatedFolders;
+    messages.value=result.messages;more.value=result.more;pageReady.value=true;folders.value=updatedFolders;
     lastBackgroundUpdate.value=new Intl.DateTimeFormat('pt-BR',{hour:'2-digit',minute:'2-digit'}).format(new Date());
     if(incoming.length){actionNotice.value=`${incoming.length} nova(s) mensagem(ns) na caixa de entrada.`;if(mailPreferences.value.notifications&&'Notification' in window&&Notification.permission==='granted'){try{new Notification(mailNotification(incoming).title,{body:mailNotification(incoming).body,tag:'hub-new-mail'})}catch{}}}
   }finally{refreshingMailbox.value=false}
 }
 useMailPolling(computed(()=>connected.value&&mailPreferences.value.autoRefresh),computed(()=>busy.value||selectionMode.value||pendingFolder.value!==null||actionWorking.value||!!actionConfirmation.value),backgroundRefresh);
-async function messageOpened(id:string){
+async function messageOpened(id:string,wasUnread=conversationMessages.value.find(item=>item.id===id)?.unread ?? true){
+  // Opening an already-read email does not change the folder or list. Keep the
+  // body request, but skip both expensive reconciliation requests in that case.
+  if(!wasUnread)return;
   const current=messages.value.find(message=>message.id===id&&!message.conversationId);
+  const member=conversationMessages.value.find(message=>message.id===id);
   if(current)current.unread=false;
-  const sequence=++readRefreshSequence,listing=loadSequence;
-  const active=appliedFilters.value;
-  try{
-    const result=await $fetch<{messages:Message[];more:boolean}>('/api/mail/messages',{query:{folder:folder.value,offset:offset.value,grouped:mailPreferences.value.grouped?'1':'0',q:appliedSearch.value,field:appliedField.value,...active,unread:active.unread?'1':'0',attachment:active.attachment?'1':'0'}});
-    if(sequence===readRefreshSequence&&listing===loadSequence){messages.value=result.messages;more.value=result.more}
-    const updatedFolders=await $fetch<Folder[]>('/api/mail/folders');
-    if(sequence===readRefreshSequence&&listing===loadSequence)folders.value=updatedFolders;
-  }catch{ /* Keep the open message visible if refreshing counters fails. */ }
+  if(member)member.unread=false;
+  const sequence=++readRefreshSequence,listing=loadSequence,owner=email.value;
+  const [page,tree]=await Promise.allSettled([
+    fetchMessagePage(),$fetch<Folder[]>('/api/mail/folders',{timeout:20000,retry:0})
+  ]);
+  if(sequence!==readRefreshSequence||listing!==loadSequence||!connected.value||email.value!==owner)return;
+  if(page.status==='fulfilled'){messages.value=page.value.messages;more.value=page.value.more;pageReady.value=true}
+  if(tree.status==='fulfilled')folders.value=tree.value;
 }
 function failure(e: any) {
   error.value =
@@ -417,30 +474,16 @@ async function load() {
   ++conversationSequence;
   conversationMessages.value=[];conversationId.value='';conversationMore.value=false;conversationBusy.value=false;
   const sequence = ++loadSequence;
+  pageReady.value=false;more.value=false;
   ++messageSequence;
   selected.value = null;
   busy.value = true;
   error.value = "";
   try {
-    const active = appliedFilters.value;
-    const result = await $fetch<{ messages: Message[]; more: boolean }>(
-      "/api/mail/messages",
-      {
-        query: {
-          folder: folder.value,
-          grouped: mailPreferences.value.grouped ? '1' : '0',
-          offset: offset.value,
-          q: appliedSearch.value,
-          field: appliedField.value,
-          ...active,
-          unread: active.unread ? "1" : "0",
-          attachment: active.attachment ? "1" : "0",
-        },
-      },
-    );
+    const result = await fetchMessagePage();
     if (sequence === loadSequence) {
       messages.value = result.messages;
-      more.value = result.more;
+      more.value = result.more;pageReady.value=true;
       quickActionUncertain.value = false;
     }
   } catch (e) {
@@ -512,7 +555,7 @@ async function moreConversation() {
   finally{if(sequence===conversationSequence)conversationBusy.value=false}
 }
 async function openConversationMessage(message:Message) {
-  const sequence = ++messageSequence;
+  const sequence = ++messageSequence, listing=loadSequence, owner=email.value, wasUnread=message.unread;
   selected.value = null;
   error.value = "";
   textMode.value = false;
@@ -521,7 +564,10 @@ async function openConversationMessage(message:Message) {
       method:'POST',retry:0,
       query: { id: message.id, remote: mailPreferences.value.remoteImages?'1':'0' },
     });
-    if (sequence === messageSequence) {selected.value = result;messageOpened(result.id)}
+    if (sequence === messageSequence) selected.value=result;
+    // A newer click may own the reader even though this successful open still
+    // changed the same listing. Never reconcile a previous account or folder.
+    if(listing===loadSequence&&connected.value&&email.value===owner)void messageOpened(result.id,wasUnread);
   } catch (e) {
     if (sequence === messageSequence) failure(e);
   }
@@ -600,23 +646,18 @@ const date = (value: number) =>
 </script>
 
 <template>
-  <UApp :toaster="{position:'bottom-right',max:4,progress:true,label:'Notificações',ui:{viewport:'z-[1000]! bottom-[max(20px,env(safe-area-inset-bottom))]! max-[760px]:bottom-[calc(80px+env(safe-area-inset-bottom))]!'}}" :locale="pt_br"><HubToastHost /><HubDialogHost /><div class="shell" :class="{'is-login':!connected}" :inert="pendingFolder!==null||!!actionConfirmation||showSignatureSettings||showDaySummary||calendarEditing">
-    <aside v-if="connected" class="rail [&>button]:transition-[background-color,color,box-shadow] [&>button]:duration-[180ms] [&>button>svg]:transition-transform [&>button>svg]:duration-[180ms] [&>button.active>svg]:-translate-y-px motion-reduce:[&>button]:transition-none motion-reduce:[&>button>svg]:transition-none" aria-label="Aplicativos">
-      <div class="logo hub-logo" role="img" aria-label="Marca NTL"><img class="brand-light" src="/ntl-hub-claro.svg?v=2" alt="" width="48" height="48"><img class="brand-dark" src="/ntl-hub-escuro.svg?v=2" alt="" width="48" height="48"></div>
-      <UButton color="neutral" variant="ghost" type="button" v-if="modules.pst" :class="{active:activeApp==='pst'}" :aria-current="activeApp==='pst'?'page':undefined" aria-label="Arquivo PST" title="Arquivo PST local" @click="openHubApp('pst')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16v13H4V8ZM3 3h18v5H3V3Zm6 9h6"/></svg></UButton>
-      <UButton color="neutral" variant="ghost" type="button" v-if="modules.chat" :class="{active:activeApp==='chat'}" :aria-current="activeApp==='chat'?'page':undefined" aria-label="Chat" title="Chat" @click="openHubApp('chat')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11a8 8 0 0 1-8 8H7l-5 3 2-6a8 8 0 0 1-1-5 9 9 0 0 1 18 0Z"/><path d="M7 10h10M7 14h6"/></svg></UButton>
-      <UButton color="neutral" variant="ghost" type="button" :class="{active:activeApp==='mail'}" :aria-current="activeApp==='mail'?'page':undefined" aria-label="Correio" title="Correio" @click="openHubApp('mail')">
-        <svg viewBox="0 0 24 24">
-          <rect x="3" y="5" width="18" height="14" rx="3" />
-          <path d="m3 6 9 7 9-7" />
-        </svg></UButton
-      ><UButton color="neutral" variant="ghost" type="button" :class="{active:activeApp==='calendar'}" :aria-current="activeApp==='calendar'?'page':undefined" aria-label="Calendário" title="Calendário" @click="openHubApp('calendar')"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 11h18m-13 4h2m4 0h2"/></svg></UButton><UButton color="neutral" variant="ghost" type="button" :class="{active:activeApp==='contacts'}" :aria-current="activeApp==='contacts'?'page':undefined" aria-label="Contatos" title="Contatos" @click="openHubApp('contacts')"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 21v-2a6 6 0 0 1 12 0v2m1-17h5m-5 5h5m-4 5h4"/></svg></UButton><UButton color="neutral" variant="ghost" type="button" v-if="modules.files&&connected" :class="{active:activeApp==='files'}" :aria-current="activeApp==='files'?'page':undefined" aria-label="Arquivos" title="Arquivos" @click="openHubApp('files')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V4h7l3 3h8v13H3V7Z"/></svg></UButton><div class="rail-label ntl-footer-logo" role="img" aria-label="NTL Nova Tecnologia"><img class="brand-light" :src="'/ntl-marca-cinza.png?v=2'" alt="" width="48" height="48"><img class="brand-dark" :src="'/ntl-marca-branca.png?v=2'" alt="" width="48" height="48"></div>
-    </aside>
+  <UApp :toaster="{position:'bottom-right',max:4,progress:true,label:'Notificações',ui:{viewport:'z-[1000]! bottom-[max(20px,env(safe-area-inset-bottom))]! max-[760px]:bottom-[max(12px,env(safe-area-inset-bottom))]!'}}" :locale="pt_br"><HubToastHost /><HubDialogHost /><div class="shell pb-0!" :class="{'is-login':!connected}" :inert="pendingFolder!==null||!!actionConfirmation||showSignatureSettings||showDaySummary||calendarEditing">
     <div class="workspace min-w-0 hub-workspace">
-      <header v-if="connected" class="min-[1001px]:grid! min-[1001px]:grid-cols-[minmax(140px,1fr)_minmax(240px,760px)_minmax(240px,1fr)]! min-[1001px]:items-center!">
-        <span class="breadcrumb justify-self-start! text-left!"
-          ><strong>{{appNames[activeApp]}}</strong></span
-        >
+      <header v-if="connected" class="hub-appbar bg-[linear-gradient(100deg,var(--surface),color-mix(in_srgb,var(--surface)_90%,#398084))]! min-[1001px]:grid! min-[1001px]:grid-cols-[minmax(240px,1fr)_minmax(220px,720px)_minmax(190px,1fr)]! min-[1001px]:items-center!">
+        <div class="flex min-w-0 items-center gap-1.5 min-[761px]:gap-2">
+          <HubAppLauncher :apps="launcherApps" :external-apps="externalApps" :current="activeApp" @navigate="openHubApp" @open-external="openExternalApp" />
+          <span class="hub-logo inline-flex shrink-0 items-center gap-2" aria-label="Hub NTL">
+            <img class="brand-light size-7! object-contain" src="/ntl-marca-cinza.png?v=2" alt="" width="28" height="28">
+            <img class="brand-dark size-7! object-contain" src="/ntl-marca-branca.png?v=2" alt="" width="28" height="28">
+            <span class="hidden text-sm font-semibold text-(--ink) min-[840px]:inline">Hub NTL</span>
+          </span>
+          <strong class="truncate border-l border-(--line) pl-2 text-sm text-(--ink)">{{currentApp.label}}</strong>
+        </div>
         <div v-if="connected&&activeApp==='mail'" class="search-container mx-auto! w-full! min-w-0! min-[1001px]:col-start-2!">
           <form
             class="mail-search"
@@ -736,16 +777,10 @@ const date = (value: number) =>
           </form>
         </div>
         <div class="account ml-auto! flex! items-center! justify-self-end! gap-2! min-[1001px]:col-start-3!">
-          <UButton color="primary" variant="soft" type="button" v-if="connected" class="signature-settings-button border-0! bg-(--soft)! px-3! text-(--blue)! hover:brightness-110" aria-label="Meu dia" @click="dailySummary(true)"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 11h18m-13 5 2 2 5-5"/></svg>Meu dia</UButton>
+          <UButton color="primary" variant="soft" type="button" v-if="connected" class="signature-settings-button border-0! bg-(--soft)! px-3! text-(--blue)! hover:brightness-110" aria-label="Meu dia" title="Meu dia" @click="dailySummary(true)"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 11h18m-13 5 2 2 5-5"/></svg><span class="hidden min-[480px]:inline">Meu dia</span></UButton>
           <LazyHubNotificationBell v-if="modules.chat&&connected" :key="'notifications:'+email" @open="id=>{chatTarget=id;openHubApp('chat')}" /><HubProfileMenu v-if="connected" :key="email" :account="email" @settings="showSignatureSettings=true" @logout="disconnect" />
         </div>
       </header>
-      <div v-if="connected" class="context">
-        <span>{{activeApp==='files'?'Seus documentos, organizados em um só lugar.':activeApp==='chat'?'Sua equipe por perto. Uma conversa de cada vez.':activeApp==='calendar'?'Seu tempo, seus compromissos e sua equipe em sintonia.':activeApp==='contacts'?'Pessoas e conexões, em uma agenda só sua.':'Sua caixa de entrada, integrada ao seu dia.'}}</span
-        ><span class="privacy"
-          ></span
-        >
-      </div>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
       <LazyHubPst v-if="modules.pst&&activeApp==='pst'" />
       <main v-if="!connected&&activeApp!=='pst'" class="login-area">
@@ -794,7 +829,7 @@ const date = (value: number) =>
         </form>
       </main>
       <div
-        v-if="connected && searchActive"
+        v-if="connected && activeApp==='mail' && searchActive"
         class="search-summary"
         role="status"
       >
@@ -832,13 +867,19 @@ const date = (value: number) =>
         v-if="connected"
         v-show="activeApp==='mail'"
         class="mail relative [--mail-default-folders:254px] [--mail-default-messages:370px] min-[1700px]:[--mail-default-folders:270px] min-[1700px]:[--mail-default-messages:410px] min-[761px]:max-[1100px]:[--mail-default-folders:215px] min-[761px]:max-[1100px]:[--mail-default-messages:260px] min-[1361px]:grid-cols-[var(--mail-folders-width,var(--mail-default-folders))_var(--mail-messages-width,var(--mail-default-messages))_minmax(0,1fr)]! [&>.folders]:min-w-0 [&>.messages]:min-w-0 [&>.reader]:min-w-0 [&.mail-is-resizing]:cursor-col-resize! [&.mail-is-resizing]:select-none! [&.mail-is-resizing_*]:cursor-col-resize! [&.mail-is-resizing_*]:select-none! [&.mail-is-resizing_iframe]:pointer-events-none animate-hub-content-arrive motion-reduce:animate-none"
-        :class="{ reading: selected||conversationId, composing:composer&&!mailPreferences.windowedMail, 'search-active': searchActive, 'mobile-folders-open':mobileFoldersOpen, 'mail-dragging':draggedMessages.length>0 }"
+        :class="{ reading: selected||conversationId, composing:composer&&!mailPreferences.windowedMail, 'search-active': searchActive, 'mobile-folders-open':mobileFoldersOpen, 'notebook-folders-collapsed':notebookFoldersCollapsed, 'mail-windowed':mailPreferences.windowedMail, 'mail-dragging':draggedMessages.length>0 }"
       >
         <MailPaneResizers :account="email" />
-        <UButton v-if="mailDrawerBlocking" class="absolute! inset-0! z-20! rounded-none! border-0! bg-black/35! p-0! min-[1361px]:hidden!" aria-label="Fechar painel de pastas" @click="mobileFoldersOpen=false" />
+        <UButton v-if="mailDrawerBlocking" class="absolute! inset-0! z-20! rounded-none! border-0! bg-black/35! p-0! min-[761px]:hidden!" aria-label="Fechar painel de pastas" @click="mobileFoldersOpen=false" />
 
+        <div v-if="notebookFoldersCollapsed" class="notebook-folder-rail">
+          <UButton id="notebook-folders-show" color="neutral" variant="ghost" type="button" icon="i-lucide-panel-left-open" aria-label="Mostrar pastas" title="Mostrar pastas" aria-controls="mail-folder-navigation" :aria-expanded="false" class="min-h-11 min-w-11" @click="toggleNotebookFolders(false)" />
+        </div>
         <nav id="mail-folder-navigation" class="folders px-4! py-5! [&_.folder-heading]:px-1! [&_.folder-heading]:mb-1! [&_.folder-search]:mb-4! [&_.folder-search]:rounded-xl! [&_.folder-search]:bg-(--surface)! [&_.folder-search]:px-3! [&_.folder-search]:py-0! [&_.folder-tree]:space-y-1" aria-label="Pastas do correio" @keydown.esc.stop="mobileFoldersOpen=false">
-          <div class="mb-2 flex justify-end min-[1361px]:hidden"><UButton color="neutral" variant="ghost" icon="i-lucide-x" aria-label="Fechar pastas" class="min-h-11 min-w-11" @click="mobileFoldersOpen=false" /></div>
+          <div class="mb-2 flex justify-end min-[761px]:hidden"><UButton color="neutral" variant="ghost" icon="i-lucide-x" aria-label="Fechar pastas" class="min-h-11 min-w-11" @click="mobileFoldersOpen=false" /></div>
+          <div class="notebook-folder-toggle">
+            <UButton id="notebook-folders-hide" color="neutral" variant="ghost" type="button" icon="i-lucide-panel-left-close" aria-label="Recolher pastas" title="Recolher pastas" aria-controls="mail-folder-navigation" :aria-expanded="true" class="min-h-11 min-w-11" @click="toggleNotebookFolders(true)" />
+          </div>
           <div v-if="draggedMessages.length" class="mail-drag-hint" role="status">Solte em uma das pastas destacadas para mover.</div>
           <UButton class="new-message-button m-0! mb-4! inline-flex! h-11! min-h-11! w-full! max-w-full! items-center! justify-center! gap-2! rounded-xl! px-3! py-2! text-sm! leading-5!" icon="i-lucide-square-pen" block @click="startCompose('new')">Escrever</UButton>
           <div class="folder-heading min-h-11! py-0! [&_h1]:m-0!">
@@ -980,38 +1021,32 @@ const date = (value: number) =>
               Nenhuma mensagem nesta pagina.
             </p></TransitionGroup
           >
-          <div class="pagination">
-            <UButton color="neutral" variant="ghost" type="button" :disabled="busy || offset === 0" @click="paginate(-30)">
-              Anterior</UButton
-            ><span>Pagina {{ offset / 30 + 1 }}</span
-            ><UButton color="neutral" variant="ghost" type="button" :disabled="busy || !more" @click="paginate(30)">
-              Proxima
-            </UButton>
-          </div>
+          <nav class="pagination" aria-label="Paginação do correio">
+            <span class="min-w-0 grow" role="status">{{busy?'Carregando…':pageReady?pageSummary:'Lista indisponível'}}</span>
+            <UButton color="neutral" variant="ghost" type="button" icon="i-lucide-chevron-left" aria-label="Página anterior" title="Página anterior" :disabled="busy || offset === 0" @click="paginate(-30)" />
+            <UButton color="neutral" variant="ghost" type="button" icon="i-lucide-chevron-right" aria-label="Próxima página" title="Próxima página" :disabled="busy || !more" @click="paginate(30)" />
+          </nav>
         </section>
         <article :inert="mailDrawerBlocking" class="reader" :class="{composing:composer&&!mailPreferences.windowedMail,'reader-window':mailPreferences.windowedMail&&!composer&&(selected||conversationId),'reader-minimized':mailPreferences.windowedMail&&readerMinimized,'reader-expanded':mailPreferences.windowedMail&&readerExpanded}">
           <div id="mail-composer-dock" v-show="composer&&!mailPreferences.windowedMail"></div>
-          <div v-if="!composer&&(selected||conversationId)" class="composer-heading reader-heading"><UButton color="neutral" variant="ghost" type="button" class="composer-heading-title" @click="mailPreferences.windowedMail&&(readerMinimized=!readerMinimized)">Mensagem<small v-if="readerMinimized&&mailPreferences.windowedMail">{{selected?.subject||conversationMessages[0]?.subject}}</small></UButton><div><UButton color="neutral" variant="ghost" type="button" v-if="mailPreferences.windowedMail" @click="readerMinimized=!readerMinimized" :aria-label="readerMinimized?'Restaurar mensagem':'Minimizar mensagem'">{{readerMinimized?'+':'−'}}</UButton><UButton color="neutral" variant="ghost" type="button" v-if="mailPreferences.windowedMail" @click="readerExpanded=!readerExpanded;readerMinimized=false" :aria-label="readerExpanded?'Reduzir mensagem':'Expandir mensagem'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg></UButton><UButton color="neutral" variant="ghost" type="button" @click="closeReader" aria-label="Fechar mensagem">×</UButton></div></div>
+          <div v-if="mailPreferences.windowedMail&&!composer&&(selected||conversationId)" class="composer-heading reader-heading"><UButton color="neutral" variant="ghost" type="button" class="composer-heading-title" @click="mailPreferences.windowedMail&&(readerMinimized=!readerMinimized)">Mensagem<small v-if="readerMinimized&&mailPreferences.windowedMail">{{selected?.subject||conversationMessages[0]?.subject}}</small></UButton><div><UButton color="neutral" variant="ghost" type="button" v-if="mailPreferences.windowedMail" @click="readerMinimized=!readerMinimized" :aria-label="readerMinimized?'Restaurar mensagem':'Minimizar mensagem'">{{readerMinimized?'+':'−'}}</UButton><UButton color="neutral" variant="ghost" type="button" v-if="mailPreferences.windowedMail" @click="readerExpanded=!readerExpanded;readerMinimized=false" :aria-label="readerExpanded?'Reduzir mensagem':'Expandir mensagem'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg></UButton><UButton color="neutral" variant="ghost" type="button" @click="closeReader" aria-label="Fechar mensagem">×</UButton></div></div>
           <div :key="selected?.id||conversationId||'empty'" class="reader-content bg-(--surface) px-7! py-6! max-[1360px]:p-[22px]! max-[760px]:p-4! [&>h2]:mt-0! [&>h2]:mb-4! [&>h2]:shrink-0 [&>h2]:text-[22px]! [&>h2]:leading-[1.35]! [&>h2]:tracking-[-.45px] [&>h2]:[overflow-wrap:anywhere] max-[1360px]:[&>h2]:mt-2! max-[1360px]:[&>h2]:mb-[18px]! max-[1360px]:[&>h2]:text-[clamp(21px,2.1vw,28px)]! [&>.fine]:mt-3.5 [&>.fine]:text-[10px] [&>.fine]:leading-relaxed [&>.fine]:opacity-70" v-show="!mailPreferences.windowedMail||!readerMinimized">
           <UButton color="neutral" variant="ghost" type="button" v-if="selected||conversationId" class="reader-back" @click="closeReader"><span aria-hidden="true">←</span> Voltar para mensagens</UButton>
-          <MailConversation v-if="conversationId" :key="conversationId" :messages="conversationMessages" :folders="folders" :source-folder="folder" :busy="conversationBusy" :more="conversationMore" @read="messageOpened" @changed="warning=>{closeReader();managedMessages(warning)}" @more="moreConversation" @compose="(mode, message) => { selected = message as Message; startCompose(mode) }" />
-          <template v-else-if="selected"
-            ><UButton color="neutral" variant="ghost" type="button" class="back" @click="selected = null">
-              Voltar para mensagens</UButton
-            >
-            <h2>{{ selected.subject }}</h2>
-            <MailMessageActions :key="selected.id" :ids="[selected.id]" :folders="folders" :source-folder="folder" :disabled="busy||actionWorking" @changed="warning=>{closeReader();managedMessages(warning)}" />
-            <div class="message-reply-actions mb-5! shrink-0 gap-[7px]! border-b border-(--line) pb-4 max-[760px]:flex-wrap max-[760px]:gap-2! [&_button]:inline-flex [&_button]:items-center [&_button]:gap-[7px] [&_button]:rounded-[7px] [&_button]:bg-(--surface) [&_button]:px-3 [&_button]:py-2 [&_button]:text-xs [&_svg]:size-4"><UButton color="neutral" variant="ghost" type="button" @click="startCompose('reply')">Responder</UButton><UButton color="neutral" variant="ghost" type="button" @click="startCompose('replyAll')">Responder a todos</UButton><UButton color="neutral" variant="ghost" type="button" @click="startCompose('forward')">Encaminhar<svg viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></UButton></div>
-            <div class="sender mb-[18px]! shrink-0 items-center gap-3 border-b border-(--line) pb-[17px] max-[760px]:flex-wrap max-[760px]:gap-2.5 [&_strong]:text-sm [&_strong]:font-[650] [&_small]:mt-[3px] [&_small]:text-[11px] [&_small]:leading-normal">
-              <span class="avatar size-[42px]! shrink-0 text-xs font-semibold">{{
-                selected.sender.slice(0, 2).toUpperCase()
-              }}</span>
-              <div>
-                <strong>{{ displayPersonName(selected.sender) }}</strong
-                ><small>{{ date(selected.date) }}</small>
-                <small class="recipient-summary" v-if="selected.to?.length">Para: {{ addressLabel(selected.to) }}</small>
-              </div>
-              <UButton color="neutral" variant="ghost" type="button" class="message-details-button" :aria-expanded="showMessageDetails" aria-controls="message-details" @click="showMessageDetails = !showMessageDetails">Detalhes<svg viewBox="0 0 24 24" :class="{ expanded: showMessageDetails }"><path d="m6 9 6 6 6-6"/></svg></UButton>
+          <MailConversation v-if="conversationId" :show-close="!mailPreferences.windowedMail" @close="closeReader" :key="conversationId" :messages="conversationMessages" :folders="folders" :source-folder="folder" :busy="conversationBusy" :more="conversationMore" @read="messageOpened" @changed="warning=>{closeReader();managedMessages(warning)}" @more="moreConversation" @compose="(mode, message) => { selected = message as Message; startCompose(mode) }" />
+          <template v-else-if="selected">
+            <div class="mb-2 flex min-w-0 items-start justify-between gap-2">
+              <h2 class="m-0! min-w-0 text-[clamp(1.125rem,1.45vw,1.25rem)]! leading-snug! font-semibold tracking-tight [overflow-wrap:anywhere]">{{ selected.subject || '(Sem assunto)' }}</h2>
+              <UButton v-if="!mailPreferences.windowedMail" type="button" color="neutral" variant="ghost" icon="i-lucide-x" class="hidden min-[1001px]:inline-flex size-11 shrink-0 justify-center" aria-label="Fechar mensagem" title="Fechar mensagem" @click="closeReader" />
+            </div>
+            <div class="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-(--line) pb-1.5">
+              <UButton type="button" variant="ghost" color="neutral" class="group flex min-h-11 min-w-0 max-w-full flex-1 items-center gap-2 rounded-md text-left text-(--ink) focus-visible:outline-2 focus-visible:outline-(--blue)" :aria-expanded="showMessageDetails" aria-controls="message-details" :title="showMessageDetails?'Ocultar detalhes':'Exibir remetente e destinatários'" @click="showMessageDetails=!showMessageDetails">
+                <span class="grid size-8 shrink-0 place-items-center rounded-full bg-(--soft) text-[11px] font-semibold text-(--blue)" aria-hidden="true">{{ selected.sender.slice(0,2).toUpperCase() }}</span>
+                <span class="grid min-w-0 text-xs"><strong class="truncate text-sm">{{ displayPersonName(selected.sender) }}</strong><span class="truncate text-(--muted)">{{ selected.from?.[0]?.address || selected.sender }} · {{ date(selected.date) }}</span></span>
+                <UIcon name="i-lucide-chevron-down" class="size-4 shrink-0 text-(--muted)" :class="{'rotate-180':showMessageDetails}" aria-hidden="true" />
+              </UButton>
+              <MailMessageActions reader :key="selected.id" :ids="[selected.id]" :folders="folders" :source-folder="folder" :disabled="busy||actionWorking" @changed="warning=>{closeReader();managedMessages(warning)}">
+                <MailReplyShortcuts @compose="startCompose" />
+              </MailMessageActions>
             </div>
             <Transition name="message-details">
               <section v-if="showMessageDetails" id="message-details" class="message-details mb-[18px] text-xs" aria-label="Detalhes da mensagem"><dl><dt>De</dt><dd>{{ addressLabel(selected.from) || displayPersonName(selected.sender) }}</dd><dt>Para</dt><dd>{{ addressLabel(selected.to) || 'Nao informado' }}</dd><template v-if="selected.cc?.length"><dt>Cc</dt><dd>{{ addressLabel(selected.cc) }}</dd></template><template v-if="selected.replyTo?.length"><dt>Responder para</dt><dd>{{ addressLabel(selected.replyTo) }}</dd></template><dt>Data</dt><dd>{{ date(selected.date) }}</dd><dt>Tamanho</dt><dd>{{ byteSize(selected.size) }}</dd><dt>Pasta</dt><dd>{{ folders.find(f => f.id === folder)?.name }}</dd><template v-if="selected.messageId"><dt>ID da mensagem</dt><dd>{{ selected.messageId }}</dd></template></dl><p>Mensagem marcada como lida ao abrir.</p></section>
@@ -1044,6 +1079,8 @@ const date = (value: number) =>
           </div>
         </article>
       </main>
+      <p v-if="connected && externalOpening" class="p-4 text-center text-sm text-(--muted)" role="status">Abrindo aplicativo…</p>
+      <LazyHubExternalWorkspace v-if="connected && externalApp" :key="externalApp.id" :app="externalApp" />
       <HubCalendar v-if="connected&&activeApp==='calendar'" @lock="calendarEditing=$event" />
       <LazyHubFiles v-if="modules.files&&connected&&activeApp==='files'" :key="'files:'+email" />
       <LazyHubChat v-if="modules.chat&&connected" v-show="activeApp==='chat'" :key="'chat:'+email" :active="activeApp==='chat'" :target-room="chatTarget" @opened="chatTarget=''" />

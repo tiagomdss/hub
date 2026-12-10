@@ -44,6 +44,7 @@ test('all three hover actions render in both grouped and individual modes',async
       props:['icon','variant','color'],
       setup(_, {attrs,slots}){return()=>h('button',attrs,slots.default?.())},
     }))
+    app.component('UDropdownMenu',defineComponent({setup(){return()=>h('div',{'data-compact-actions':true})}}))
     const html=await renderToString(app)
     assert.equal((html.match(/<button/g)||[]).length,3)
     assert.ok(html.includes(`aria-label="${flagged?'Remover favorito':'Favoritar'}"`))

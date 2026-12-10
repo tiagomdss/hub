@@ -30,13 +30,15 @@ function dropFiles(event:DragEvent){
   if(items.some(item=>item.webkitGetAsEntry?.()?.isDirectory)){failure.value='Arraste arquivos individuais. Pastas não podem ser anexadas.';return}
   attachFiles(Array.from(event.dataTransfer?.files||[]))
 }
-const richEditor=ref<{applySignature:(previous:string,next:string,html?:string)=>boolean;insertTemplate:(text:string)=>boolean}|null>(null),richHtml=ref('')
+const richEditor=ref<{applySignature:(next:string,html?:string)=>boolean;insertTemplate:(text:string)=>boolean}|null>(null),richHtml=ref('')
 function applyTemplate(value:{subject:string;text:string}){if(working.value)return;if(richEditor.value?.insertTemplate(value.text)){if(!subject.value.trim())subject.value=value.subject;queueAutosave()}}
 let autosaveTimer:ReturnType<typeof setTimeout>|undefined
 const userEdited=ref(false)
 const savedSnapshot=ref('')
 const snapshot=()=>JSON.stringify([to.value,cc.value,bcc.value,subject.value,richHtml.value,text.value,forwarded.value,localFiles.value.map(f=>[f.name,f.size,f.lastModified])])
+let applyingDefaultSignature=false
 function queueAutosave(){
+  if(applyingDefaultSignature)return
   userEdited.value=true;clearTimeout(autosaveTimer)
   if(props.navigationPending)return
   autosaveTimer=setTimeout(()=>{if(!props.navigationPending&&!working.value&&!uncertain.value&&bodyChanged.value&&!localFiles.value.length&&!richHtml.value.includes('data:image/'))void submit('draft')},15000)
@@ -61,19 +63,45 @@ watch([localFiles,forwarded],()=>queueAutosave(),{deep:true})
 const totalSize=computed(()=>localFiles.value.reduce((s,f)=>s+f.size,0))
 const heading=computed(()=>({new:'Nova mensagem',reply:'Responder',replyAll:'Responder a todos',forward:'Encaminhar'}[props.mode]))
 const bodyChanged=computed(()=>savedSnapshot.value?snapshot()!==savedSnapshot.value:!!to.value||!!cc.value||!!bcc.value||!!subject.value||!!text.value.trim()||!!localFiles.value.length)
-const signatures=ref<{id:string;name:string;text:string;html?:string;hasHtml:boolean}[]>([]),signatureId=ref(''),lastSignature=ref('')
-function useSignature(){
-  const next=signatures.value.find(s=>s.id===signatureId.value)?.text||''
-  if(!richEditor.value?.applySignature(lastSignature.value,next,signatures.value.find(s=>s.id===signatureId.value)?.html)){notice.value='A assinatura inserida foi editada. Ajuste manualmente para nao perder seu texto.';return}
-  lastSignature.value=next
+type Signature = {id:string;name:string;text:string;html?:string;hasHtml:boolean}
+const signatures=ref<Signature[]>([]),signatureId=ref(''),defaultSignatureId=ref('')
+const changedSignature=ref(false)
+const signatureLabel=computed(()=>{
+  if(props.draft&&!changedSignature.value)return 'Assinatura do rascunho'
+  if(!signatureId.value)return 'Sem assinatura'
+  return signatureId.value===defaultSignatureId.value?'Assinatura padrão':signatures.value.find(item=>item.id===signatureId.value)?.name||'Assinatura'
+})
+const signatureChoices=computed(()=>[
+  {type:'label' as const,label:props.draft&&!changedSignature.value?'Inserir somente neste rascunho':'Somente nesta mensagem'},
+  ...signatures.value.map(item=>({
+    label:item.name+(item.id===defaultSignatureId.value?' (padrão)':''),
+    icon:item.id===signatureId.value?'i-lucide-check':'i-lucide-pen-line',
+    onSelect:()=>setSignature(item.id),
+  })),
+  ...(!props.draft||changedSignature.value?[{label:'Sem assinatura',icon:'i-lucide-circle-slash',onSelect:()=>setSignature('')}]:[]),
+])
+function setSignature(id:string,automatic=false){
+  const item=signatures.value.find(signature=>signature.id===id)
+  if((id&&!item)||working.value)return
+  applyingDefaultSignature=automatic
+  try{
+    if(!richEditor.value?.applySignature(item?.text||'',item?.html)){
+      notice.value='A assinatura foi editada. O texto foi preservado; ajuste-o diretamente na mensagem.'
+      return
+    }
+    signatureId.value=id
+    if(!automatic){changedSignature.value=true;queueAutosave()}
+    else if(!userEdited.value)savedSnapshot.value=snapshot()
+  }finally{applyingDefaultSignature=false}
 }
 onMounted(async()=>{
   requestId.value=crypto.randomUUID()
   try{
-    const data=await $fetch<{signatures:typeof signatures.value;newMessages:string;replies:string}>('/api/mail/signatures')
-    signatures.value=data.signatures;signatureId.value=props.mode==='new'?data.newMessages:data.replies
-    if(signatureId.value&&!props.draft)useSignature()
-  }catch{notice.value='Assinaturas indisponiveis. Voce pode escrever sem assinatura ou inserir manualmente.'}
+    const data=await $fetch<{signatures:Signature[];newMessages:string;replies:string}>('/api/mail/signatures')
+    signatures.value=data.signatures
+    defaultSignatureId.value=props.mode==='new'?data.newMessages:data.replies
+    if(!props.draft&&defaultSignatureId.value)setSignature(defaultSignatureId.value,true)
+  }catch{notice.value='Assinaturas indisponíveis. Você pode continuar escrevendo sem assinatura.'}
 })
 function addFiles(event:Event){
   const chosen=[...((event.target as HTMLInputElement).files||[])]
@@ -132,7 +160,6 @@ useHubFeedback(notice)
       <div class="compose-field"><span>Para</span><MailRecipientInput v-model="to" :disabled="working" label="Para" placeholder="Nome ou e-mail" @edited="queueAutosave"/><UButton color="neutral" variant="ghost" type="button" @click="showCopies=!showCopies" :aria-expanded="showCopies">Cc / Cco</UButton></div>
       <div v-if="showCopies" class="compose-copies"><div class="compose-field"><span>Cc</span><MailRecipientInput v-model="cc" :disabled="working" label="Cc" placeholder="Cópias visíveis" @edited="queueAutosave"/></div><div class="compose-field"><span>Cco</span><MailRecipientInput v-model="bcc" :disabled="working" label="Cco" placeholder="Cópias ocultas" @edited="queueAutosave"/></div></div>
       <label class="compose-field"><span>Assunto</span><UInput ref="subjectInput" v-model="subject" class="min-w-0 flex-1" variant="none" :ui="{base:'w-full min-w-0 rounded-none border-0 bg-transparent px-0 py-3 text-[13px] text-(--ink) focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--blue)'}" :disabled="working" aria-label="Assunto" placeholder="Assunto da mensagem" /></label>
-      <div v-if="signatures.length" class="compose-signature"><label>Assinatura<USelect :model-value="signatureId||null" @update:model-value="signatureId=$event||''" :disabled="working" :items="[{value:null,label:'Sem assinatura'},...signatures.map(item=>({value:item.id,label:item.name}))]" aria-label="Assinatura" class="min-w-0 max-w-full" :ui="{base:'min-h-11 pr-9!',value:'truncate',trailing:'pointer-events-none'}" /></label><UButton color="neutral" variant="ghost" type="button" :disabled="working" @click="useSignature">Aplicar</UButton></div>
       <MailTemplates :account="account" :subject="subject" :text="text" :disabled="working" @apply="applyTemplate" />
       <section v-if="askReplyAttachments" class="shrink-0 space-y-2 rounded-lg bg-(--soft) p-3" aria-labelledby="reply-attachments-title">
         <h3 id="reply-attachments-title" class="text-sm font-semibold">Responder a todos com os anexos originais?</h3>
@@ -148,7 +175,11 @@ useHubFeedback(notice)
       </div>
       <div v-if="localFiles.length||forwarded.length" class="compose-attachments"><div v-for="(file,index) in localFiles" :key="index"><span>{{file.name}} <small>{{(file.size/1024).toFixed(1)}} KB</small></span><UButton color="neutral" variant="ghost" type="button" :disabled="working" @click="localFiles.splice(index,1)" :aria-label="'Remover '+file.name">×</UButton></div><div v-for="part in forwarded" :key="part"><span>{{(draft||original)?.attachments?.find(a=>a.part===part)?.name}} <small>Da mensagem original</small></span><UButton color="neutral" variant="ghost" type="button" :disabled="working" @click="forwarded=forwarded.filter(p=>p!==part)" aria-label="Remover anexo encaminhado">×</UButton></div></div>
       <p v-if="failure" class="compose-error" role="alert">{{failure}}<strong v-if="uncertain"> Envio bloqueado para evitar duplicidade.</strong></p><p v-if="notice" class="compose-notice" role="status">{{notice}}</p>
-      <footer><div><UButton color="primary" variant="solid" class="compose-send" :disabled="working||uncertain" type="submit">{{working?'Processando...':'Enviar'}}<svg viewBox="0 0 24 24"><path d="m3 3 19 9-19 9 4-9z M7 12h15"/></svg></UButton><UButton color="neutral" variant="ghost" type="button" :disabled="working||uncertain" @click="submit('draft')">Salvar rascunho</UButton><UInput ref="fileInput" type="file" multiple hidden @change="addFiles" /><UButton color="neutral" variant="ghost" type="button" :disabled="working" @click="fileInput?.inputRef?.click()" aria-label="Anexar arquivos"><svg viewBox="0 0 24 24"><path d="m8 13 7-7a3 3 0 0 1 4 4L9 20a5 5 0 0 1-7-7L13 2"/></svg></UButton></div><small>{{(totalSize/1000000).toFixed(1)}} / 10 MB</small></footer>
+      <footer class="flex-wrap"><div class="min-w-0 flex-wrap"><UButton color="primary" variant="solid" class="compose-send" :disabled="working||uncertain" type="submit">{{working?'Processando...':'Enviar'}}<svg viewBox="0 0 24 24"><path d="m3 3 19 9-19 9 4-9z M7 12h15"/></svg></UButton><UTooltip text="Salvar rascunho"><UButton color="neutral" variant="ghost" type="button" icon="i-lucide-save" aria-label="Salvar rascunho" class="size-11 justify-center" :disabled="working||uncertain" @click="submit('draft')" /></UTooltip><UInput ref="fileInput" type="file" multiple hidden @change="addFiles" /><UButton color="neutral" variant="ghost" type="button" :disabled="working" @click="fileInput?.inputRef?.click()" aria-label="Anexar arquivos"><svg viewBox="0 0 24 24"><path d="m8 13 7-7a3 3 0 0 1 4 4L9 20a5 5 0 0 1-7-7L13 2"/></svg></UButton>
+        <UDropdownMenu v-if="signatures.length" :items="signatureChoices" :content="{side:'top',align:'start'}" :ui="{content:'z-[200] max-w-[min(22rem,90vw)]'}">
+          <UButton type="button" color="neutral" variant="ghost" icon="i-lucide-signature" class="min-h-11! min-w-11! max-w-48 gap-1.5!" :disabled="working" :aria-label="'Assinatura desta mensagem: '+signatureLabel" :title="signatureLabel+' · alterar somente nesta mensagem'"><span class="hidden truncate min-[600px]:inline">{{signatureLabel}}</span><UIcon name="i-lucide-chevron-down" class="size-3" aria-hidden="true" /></UButton>
+        </UDropdownMenu>
+      </div><small>{{(totalSize/1000000).toFixed(1)}} / 10 MB</small></footer>
       <p class="composer-footnote">{{localFiles.length||richHtml.includes('data:image/')?'Com imagens ou anexos locais, use Salvar rascunho para enviar os arquivos ao servidor.':'Rascunho salvo automaticamente após 15 segundos sem editar.'}} Ctrl/Cmd+S salva; Ctrl/Cmd+Enter solicita confirmação de envio.</p>
     </form>
   </section>

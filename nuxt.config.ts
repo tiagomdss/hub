@@ -8,6 +8,8 @@ export default defineNuxtConfig({
   icon: { clientBundle: { scan: true }, serverBundle: { collections: ['lucide'] } },
   runtimeConfig: {
     pilot:{publicOrigin:'',requireDirectoryMembership:false},
+    // Private, opt-in catalogue. Never put accounts or external destinations in public config.
+    hubExternalApps:{enabled:false,accounts:'',origins:'',embedOrigins:'',hubOrigin:'',catalog:''},
     sso:{enabled:false,issuer:'https://sso.ntl.com.br/realms/ucs',origin:'',clientId:'beta-mail',clientSecret:'',mailKeys:''},
     public:{modules:{chat:false,calls:false,files:false,pst:false}},
     carbonioUrl:'',carbonioAddress:'',avatarTemplate:'',
