@@ -29,3 +29,14 @@ módulos. A troca de aplicativo não precisa baixar toda a interface de novo.
   total confirmado pelo servidor para a seleção atual, mostre só o intervalo.
 - Verifique a assinatura padrão de mensagens novas e de respostas, troca só no
   e-mail atual e rascunhos reabertos sem reinserção.
+- Para homologar a assinatura, use os mesmos dados fictícios no gerador e
+  compare a prévia com os dois caminhos de entrada: colar o conteúdo rico e
+  salvar o HTML nas preferências da conta. Confira a escrita, o rascunho
+  reaberto e o e-mail recebido. Guias de tabela exclusivas de um editor
+  não contam como bordas da mensagem.
+- Em telas estreitas, confira que uma assinatura longa não encobre o rodapé
+  da escrita e que abrir modelos ou formatação extra não reduz permanentemente
+  a área de digitação. Um modelo deve inserir o texto sem duplicar a assinatura.
+- Em **Escrever**, o modo integrado usa a área inteira do Correio, sem a lista
+  de mensagens. Ao fechar, a lista e o estado de leitura retornam. A preferência
+  **Janela** continua abrindo um editor flutuante, com a caixa ao fundo.

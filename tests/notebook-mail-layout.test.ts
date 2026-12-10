@@ -20,3 +20,12 @@ test('notebook retains independently collapsible folders at both supported width
   assert.match(app,/notebook-folders-hide/)
   assert.match(app,/'mail-windowed':mailPreferences.windowedMail/)
 })
+
+test('docked writing uses the workspace at every desktop width without changing window mode', () => {
+  const app = read('app/app.vue'), css = read('app/assets/mail-modern.css')
+  assert.match(app, /'workspace-docked-compose': activeApp==='mail' && composer && !mailPreferences.windowedMail/)
+  assert.match(css, /\.workspace\.workspace-docked-compose\s*>\s*\.mail\.composing\s*>\s*:is\(\.messages,\.folders,[^\)]+\)\s*\{\s*display: none;/)
+  assert.match(css, /\.workspace\.workspace-docked-compose\s*>\s*\.mail\.composing\s*>\s*\.reader[^\{]+\{\s*grid-column: 1 \/ -1;/)
+  assert.match(app, /mailPreferences.windowedMail\?'body':'#mail-composer-dock'/)
+  assert.match(app, /@close="closeComposer"/)
+})

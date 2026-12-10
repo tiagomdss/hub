@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { signatureInputHtml, SIGNATURE_HTML_LIMIT } from '../utils/mail-signature-input'
 const props=defineProps<{embedded?:boolean}>()
 type Signature={id:string;name:string;text:string;html:string;version:string;hasHtml:boolean}
 const section=ref('appearance')
@@ -17,6 +18,27 @@ async function enableNotifications(){
 }
 const emit=defineEmits<{close:[];saved:[];busy:[value:boolean]}>()
 const items=ref<Signature[]>([]),selected=ref(''),name=ref(''),text=ref(''),newMessages=ref(''),replies=ref(''),busy=ref(false),error=ref(''),notice=ref(''),requestId=ref('')
+const importSource=ref(''),importError=ref(''),importNotice=ref('')
+function applyImportedHtml(source:string) {
+  importError.value='';importNotice.value=''
+  if(busy.value)return
+  if(!source.trim() || source.length>SIGNATURE_HTML_LIMIT){importError.value='Use um HTML de até 300 mil caracteres.';return}
+  const html=signatureInputHtml(source)
+  if(!html){importError.value='Não encontrei conteúdo de assinatura permitido nesse HTML.';return}
+  signatureHtml.value=initialSignatureHtml.value=html
+  editorRevision.value++;importSource.value=''
+  importNotice.value='HTML aplicado ao editor. Confira antes de salvar.'
+}
+async function importFile(event:Event) {
+  const input=event.target as HTMLInputElement,file=input.files?.[0]
+  if(!file)return
+  input.value=''
+  importError.value='';importNotice.value=''
+  if(!/\.html?$/i.test(file.name)||file.size>SIGNATURE_HTML_LIMIT){importError.value='Escolha um arquivo .html ou .htm de até 300 KB.';return}
+  const revision=editorRevision.value
+  try{const source=await file.text();if(revision===editorRevision.value)applyImportedHtml(source)}
+  catch{importError.value='Não foi possível ler esse arquivo.'}
+}
 const signatureReading=ref(false)
 watch([busy,signatureReading,automationBusy,confirmation],()=>emit('busy',(busy.value&&!signatureReading.value)||automationBusy.value||confirmation.value!==null))
 const panel=ref<HTMLElement|null>(null)
@@ -29,7 +51,7 @@ const newMessagesControl=computed({get:()=>newMessages.value||null,set:(value:st
 const repliesControl=computed({get:()=>replies.value||null,set:(value:string|null)=>{replies.value=value||''}})
 const original=computed(()=>items.value.find(s=>s.id===selected.value))
 async function refresh(){signatureReading.value=true;busy.value=true;error.value='';try{const data=await $fetch<{signatures:Signature[];newMessages:string;replies:string}>('/api/mail/signatures');items.value=data.signatures;newMessages.value=data.newMessages;replies.value=data.replies}catch(e:any){error.value=e?.data?.statusMessage||'Nao foi possivel carregar as assinaturas.'}finally{busy.value=false;signatureReading.value=false}}
-function choose(){const item=original.value;name.value=item?.name||'';text.value=item?.text||'';signatureHtml.value=item?.html||'';initialSignatureHtml.value=signatureHtml.value;editorRevision.value++;requestId.value=crypto.randomUUID();notice.value=''}
+function choose(){importSource.value='';importError.value='';importNotice.value='';const item=original.value;name.value=item?.name||'';text.value=item?.text||'';signatureHtml.value=item?.html||'';initialSignatureHtml.value=signatureHtml.value;editorRevision.value++;requestId.value=crypto.randomUUID();notice.value=''}
 async function saveContent(confirmed:unknown=false){
   if(confirmed!==true){confirmSave('content');return}
   if(busy.value)return
@@ -84,7 +106,16 @@ useHubFeedback(notice)
 <UInput v-model="name" class="w-full" :disabled="busy" maxlength="100" placeholder="Ex.: Profissional" />
 </UFormField>
 <h3>Conteúdo da assinatura</h3>
-<MailRichEditor :key="selected+editorRevision" :initial-text="text" :initial-html="initialSignatureHtml" quote="" :disabled="busy" :allow-local-images="false" @change="value=>{text=value.text;signatureHtml=value.html}" />
+<details class="rounded-lg border border-(--line) p-3">
+<summary class="cursor-pointer text-sm font-semibold">Importar HTML</summary>
+<p class="my-3 text-xs text-(--muted)">Use o código de “Copiar HTML” do Assinatura NTL ou abra um arquivo HTML. Isso substitui o conteúdo em edição, sem salvar na conta.</p>
+<UTextarea v-model="importSource" class="w-full" :disabled="busy" :maxlength="SIGNATURE_HTML_LIMIT" aria-label="Código HTML da assinatura" placeholder="Cole o código HTML aqui" />
+<UButton type="button" color="neutral" variant="outline" class="my-2" :disabled="busy||!importSource.trim()" @click="applyImportedHtml(importSource)">Aplicar código HTML</UButton>
+<UFormField label="Ou importar arquivo HTML"><UInput type="file" class="w-full" accept=".html,.htm,text/html" :disabled="busy" aria-label="Arquivo HTML da assinatura" @change="importFile" /></UFormField>
+<p v-if="importError" class="mt-2 text-sm text-error" role="alert">{{importError}}</p>
+<p v-if="importNotice" class="mt-2 text-sm text-success" role="status">{{importNotice}}</p>
+</details>
+<MailRichEditor signature-mode :key="selected+editorRevision" :initial-text="text" :initial-html="initialSignatureHtml" quote="" :disabled="busy" :allow-local-images="false" @change="value=>{text=value.text;signatureHtml=value.html}" />
 <p class="my-4 rounded-lg border border-(--line) bg-(--soft) p-3 text-xs leading-relaxed text-(--blue)">Para o logotipo, use uma imagem hospedada em URL HTTPS. Imagens do computador estão disponíveis no editor de mensagens.</p>
 <div class="my-5 rounded-lg border border-dashed border-(--line) bg-(--bg) p-4 [&_small]:text-[9px] [&_small]:tracking-widest [&_small]:text-(--muted) [&_pre]:mt-3 [&_pre]:whitespace-pre-wrap [&_pre]:font-sans [&_pre]:text-[13px] [&_pre]:leading-relaxed [&_pre]:[overflow-wrap:anywhere]">
 <small>VERSÃO EM TEXTO SIMPLES</small>

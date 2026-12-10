@@ -317,10 +317,22 @@ let actionNoticeTimer:ReturnType<typeof setTimeout>|undefined;
 watch(actionNotice,value=>{clearTimeout(actionNoticeTimer);if(value)actionNoticeTimer=setTimeout(()=>{actionNotice.value=''},5000)});
 onBeforeUnmount(()=>clearTimeout(actionNoticeTimer));
 const showSignatureSettings = ref(false);
+let composeOrigin: HTMLElement | null = null
 function startCompose(mode:'new'|'reply'|'replyAll'|'forward') {
   if(composer.value){error.value='Ja existe uma mensagem aberta. Finalize ou feche o editor antes de abrir outra.';return}
   if(mode!=='new'&&!selected.value)return;
+  composeOrigin=document.activeElement instanceof HTMLElement ? document.activeElement : null
   composer.value={mode,original:mode==='new'?undefined:structuredClone(toRaw(selected.value!))};actionNotice.value='';
+}
+function closeComposer(){
+  composer.value=null
+  const origin=composeOrigin
+  composeOrigin=null
+  void nextTick(()=>{
+    if(activeApp.value!=='mail')return
+    if(origin?.isConnected && origin.getClientRects().length)origin.focus({preventScroll:true})
+    else document.querySelector<HTMLButtonElement>('.new-message-button:not([disabled])')?.focus({preventScroll:true})
+  })
 }
 function composerSaved(){actionNotice.value='Rascunho salvo. Voce pode continuar editando.'}
 const sentFlight=ref(0),flightCounter=ref(0);
@@ -525,7 +537,7 @@ async function open(message: Message) {
   if(folder.value==='6'){
     if(composer.value){error.value='Finalize ou feche a mensagem aberta antes de editar outro rascunho.';return}
     const sequence=++messageSequence;
-    try{const draft=await $fetch<Message>('/api/mail/draft',{query:{id:message.id},retry:0});if(sequence===messageSequence)composer.value={mode:'new',draft}}
+    try{const draft=await $fetch<Message>('/api/mail/draft',{query:{id:message.id},retry:0});if(sequence===messageSequence){composeOrigin=document.activeElement instanceof HTMLElement?document.activeElement:null;composer.value={mode:'new',draft}}}
     catch(e){if(sequence===messageSequence)failure(e)}
     return;
   }
@@ -647,9 +659,9 @@ const date = (value: number) =>
 
 <template>
   <UApp :toaster="{position:'bottom-right',max:4,progress:true,label:'Notificações',ui:{viewport:'z-[1000]! bottom-[max(20px,env(safe-area-inset-bottom))]! max-[760px]:bottom-[max(12px,env(safe-area-inset-bottom))]!'}}" :locale="pt_br"><HubToastHost /><HubDialogHost /><div class="shell pb-0!" :class="{'is-login':!connected}" :inert="pendingFolder!==null||!!actionConfirmation||showSignatureSettings||showDaySummary||calendarEditing">
-    <div class="workspace min-w-0 hub-workspace">
+    <div class="workspace min-w-0 hub-workspace" :class="{ 'workspace-docked-compose': activeApp==='mail' && composer && !mailPreferences.windowedMail }">
       <header v-if="connected" class="hub-appbar bg-[linear-gradient(100deg,var(--surface),color-mix(in_srgb,var(--surface)_90%,#398084))]! min-[1001px]:grid! min-[1001px]:grid-cols-[minmax(240px,1fr)_minmax(220px,720px)_minmax(190px,1fr)]! min-[1001px]:items-center!">
-        <div class="flex min-w-0 items-center gap-1.5 min-[761px]:gap-2">
+        <div class="flex min-w-0 items-center gap-1.5 min-[761px]:gap-2 min-[1001px]:col-start-1! min-[1001px]:row-start-1!">
           <HubAppLauncher :apps="launcherApps" :external-apps="externalApps" :current="activeApp" @navigate="openHubApp" @open-external="openExternalApp" />
           <span class="hub-logo inline-flex shrink-0 items-center gap-2" aria-label="Hub NTL">
             <img class="brand-light size-7! object-contain" src="/ntl-marca-cinza.png?v=2" alt="" width="28" height="28">
@@ -658,7 +670,7 @@ const date = (value: number) =>
           </span>
           <strong class="truncate border-l border-(--line) pl-2 text-sm text-(--ink)">{{currentApp.label}}</strong>
         </div>
-        <div v-if="connected&&activeApp==='mail'" class="search-container mx-auto! w-full! min-w-0! min-[1001px]:col-start-2!">
+        <div v-if="connected&&activeApp==='mail'" class="search-container mx-auto! w-full! min-w-0! min-[1001px]:col-start-2! min-[1001px]:row-start-1!">
           <form
             class="mail-search"
             role="search"
@@ -776,7 +788,7 @@ const date = (value: number) =>
             </footer>
           </form>
         </div>
-        <div class="account ml-auto! flex! items-center! justify-self-end! gap-2! min-[1001px]:col-start-3!">
+        <div class="account ml-auto! flex! items-center! justify-self-end! gap-2! min-[1001px]:col-start-3! min-[1001px]:row-start-1!">
           <UButton color="primary" variant="soft" type="button" v-if="connected" class="signature-settings-button border-0! bg-(--soft)! px-3! text-(--blue)! hover:brightness-110" aria-label="Meu dia" title="Meu dia" @click="dailySummary(true)"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 11h18m-13 5 2 2 5-5"/></svg><span class="hidden min-[480px]:inline">Meu dia</span></UButton>
           <LazyHubNotificationBell v-if="modules.chat&&connected" :key="'notifications:'+email" @open="id=>{chatTarget=id;openHubApp('chat')}" /><HubProfileMenu v-if="connected" :key="email" :account="email" @settings="showSignatureSettings=true" @logout="disconnect" />
         </div>
@@ -920,7 +932,7 @@ const date = (value: number) =>
                 "
               >
                 {{ group.label }}
-                <UButton v-if="group.key==='personal'" :disabled="!personalParentFolders.length" color="neutral" variant="ghost" :icon="personalFoldersCollapsed?'i-lucide-chevrons-down':'i-lucide-chevrons-up'" :aria-label="personalFoldersCollapsed?'Expandir pastas':'Recolher pastas'" :title="!personalParentFolders.length?'Nenhuma subpasta para expandir':personalFoldersCollapsed?'Expandir pastas':'Recolher pastas'" class="ml-auto! inline-flex! size-7! min-h-7! min-w-7! items-center! justify-center! rounded-md! border-0! bg-transparent! p-1! text-(--muted)! shadow-none! hover:bg-(--soft)! [&_.iconify]:size-3.5! max-[760px]:size-9! max-[760px]:min-h-9! max-[760px]:min-w-9!" @click="togglePersonalFolders()" />
+                <UButton v-if="group.key==='personal'" :disabled="!personalParentFolders.length" color="neutral" variant="ghost" :icon="personalFoldersCollapsed?'i-lucide-chevrons-down':'i-lucide-chevrons-up'" :aria-label="personalFoldersCollapsed?'Expandir subpastas pessoais':'Recolher subpastas pessoais'" :title="!personalParentFolders.length?'Nenhuma subpasta para expandir':personalFoldersCollapsed?'Expandir subpastas pessoais':'Recolher subpastas pessoais'" class="ml-auto! inline-flex! size-7! min-h-7! min-w-7! items-center! justify-center! rounded-md! border-0! bg-transparent! p-1! text-(--muted)! shadow-none! hover:bg-(--soft)! [&_.iconify]:size-3.5! max-[760px]:size-9! max-[760px]:min-h-9! max-[760px]:min-w-9!" @click="togglePersonalFolders()" />
               </h2>
               <TransitionGroup
                 name="folder-reveal"
@@ -1088,7 +1100,7 @@ const date = (value: number) =>
       <KeepAlive v-if="connected"><HubContacts v-if="activeApp==='contacts'" :key="email" /></KeepAlive>
       <MailSentFlight v-if="sentFlight" :key="sentFlight" @done="sentFlight=0" />
       <p v-if="actionNotice&&activeApp==='mail'" class="mail-action-notice" role="status">{{actionNotice}}<UButton color="neutral" variant="ghost" type="button" @click="actionNotice=''" aria-label="Fechar aviso">×</UButton></p>
-      <Teleport v-if="composer && connected" defer :to="mailPreferences.windowedMail?'body':'#mail-composer-dock'"><Transition name="compose-window"><MailComposer ref="composerHandle" :app-hidden="activeApp!=='mail'" :navigation-pending="pendingFolder!==null" v-if="composer && connected" :docked="!mailPreferences.windowedMail" :account="email" :mode="composer.mode" :original="composer.original" :draft="composer.draft" @close="composer=null" @saved="composerSaved" @sent="composerSent" /></Transition></Teleport>
+      <Teleport v-if="composer && connected" defer :to="mailPreferences.windowedMail?'body':'#mail-composer-dock'"><Transition name="compose-window"><MailComposer ref="composerHandle" :app-hidden="activeApp!=='mail'" :navigation-pending="pendingFolder!==null" v-if="composer && connected" :docked="!mailPreferences.windowedMail" :account="email" :mode="composer.mode" :original="composer.original" :draft="composer.draft" @close="closeComposer" @saved="composerSaved" @sent="composerSent" /></Transition></Teleport>
       <Teleport to="body"><Transition name="attachment-preview"><div v-if="pendingFolder!==null" class="leave-draft-overlay" @keydown="leaveKeys" @click.self="cancelFolderChange"><section ref="leaveDialog" class="leave-draft-dialog" role="dialog" aria-modal="true" aria-labelledby="leave-draft-title" aria-describedby="leave-draft-description" :aria-busy="savingToLeave"><span class="leave-draft-symbol" aria-hidden="true">↗</span><h2 id="leave-draft-title">Salvar e sair do rascunho?</h2><p id="leave-draft-description">Para abrir {{folders.find(f=>f.id===pendingFolder)?.name||'outra pasta'}}, podemos salvar sua mensagem em Rascunhos e fechar o editor. Nenhum e-mail será enviado.</p><p v-if="leaveError" role="alert">{{leaveError}}</p><footer><UButton color="neutral" variant="ghost" type="button" :disabled="savingToLeave" @click="cancelFolderChange">Continuar escrevendo</UButton><UButton color="neutral" variant="ghost" type="button" class="leave-draft-save" :disabled="savingToLeave" @click="saveAndChangeFolder">{{savingToLeave?'Salvando...':'Salvar e sair'}}</UButton></footer></section></div></Transition></Teleport>
       <Teleport to="body"><MailActionConfirm v-if="actionConfirmation" v-bind="actionConfirmation" @answer="answerActionConfirmation" /></Teleport>
       <Teleport to="body"><HubDaySummary :initial-data="daySummaryData" v-if="connected&&showDaySummary" @close="showDaySummary=false" @calendar="showDaySummary=false;openHubApp('calendar')" /></Teleport>
