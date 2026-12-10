@@ -89,3 +89,39 @@
 }
 @media(hover:none){.mail .message-quick-actions{opacity:1;pointer-events:auto;transform:none}}
 @media(prefers-reduced-motion:reduce){.mail .reader-content,.workspace>.mail.mobile-folders-open>.folders,.mail-drag-hint{animation:none}.mail-row-enter-active,.mail-row-leave-active,.mail-row-move,.mail-select-row,.mail .message-quick-actions{transition:none}}
+
+/* Give writing its own workspace without changing the saved floating-window mode. */
+.workspace.workspace-docked-compose > .hub-appbar > .search-container {
+  display: none;
+}
+.workspace.workspace-docked-compose > .mail.composing > :is(.messages,.folders,.notebook-folder-rail,.mail-pane-resizers) {
+  display: none;
+}
+.workspace.workspace-docked-compose > .mail.composing > .reader:not(.reader-window) {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  min-height: 0;
+}
+
+@media (min-width: 761px) {
+  .workspace.workspace-docked-compose {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+  }
+  .workspace.workspace-docked-compose > .mail.composing {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+    margin-bottom: 8px;
+  }
+}
+
+/* Extra room at notebook sizes without rewriting saved density/snippet preferences. */
+@media (min-width: 761px) and (max-width: 1366px),
+       (min-width: 761px) and (max-height: 780px) {
+  .workspace > .hub-appbar { padding-block: 8px; }
+  .workspace > .mail .messages .message { padding-block: 12px; }
+  html[data-mail-density=compact] .workspace > .mail .messages .message { padding-block: 9px; }
+  .workspace > .mail .messages .snippet { -webkit-line-clamp: 1; }
+}
