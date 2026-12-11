@@ -40,3 +40,15 @@ módulos. A troca de aplicativo não precisa baixar toda a interface de novo.
 - Em **Escrever**, o modo integrado usa a área inteira do Correio, sem a lista
   de mensagens. Ao fechar, a lista e o estado de leitura retornam. A preferência
   **Janela** continua abrindo um editor flutuante, com a caixa ao fundo.
+
+### Regressão da assinatura no beta
+
+- Teste com o formato atual do gerador: tabela de apresentação de até 560 px,
+  faixa de 4 px à esquerda e divisor de 1 px na célula do logotipo. O navegador
+  pode reescrever as bordas em três propriedades CSS agrupadas; valide que
+  ambas sobrevivem a importar/colar, salvar, reabrir e gerar a mensagem.
+- Use a mesma ficha fictícia em todas as etapas. Uma assinatura salva antes
+  da correção, já sem as bordas no conteúdo gravado, deve ser reimportada do
+  HTML original. Não altere históricos nem rascunhos para tentar recuperá-la.
+- Se o serviço de pastas falhar, a lista de mensagens ainda deve carregar.
+  O botão Atualizar deve repetir a consulta às pastas além da lista.

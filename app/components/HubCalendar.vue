@@ -52,7 +52,7 @@ function color(id:string){const index=calendars.value.findIndex(c=>c.id===id);re
 function eventColor(event:Event){return calendars.value.find(calendar=>calendar.id===event.calendarId)?.color??calendarKindColors[event.kind||'appointment']}
 function toggle(id:string){hidden.value=hidden.value.includes(id)?hidden.value.filter(value=>value!==id):[...hidden.value,id]}
 const slideDirection=ref(1)
-function changeView(value:'month'|'week'|'day'){slideDirection.value=['month','week','day'].indexOf(value)>['month','week','day'].indexOf(mode.value)?1:-1;mode.value=value}
+function changeView(value:'month'|'week'|'day'){if(value===mode.value)return;anchor.value=selectedDay.value;slideDirection.value=['month','week','day'].indexOf(value)>['month','week','day'].indexOf(mode.value)?1:-1;mode.value=value}
 function navigate(direction:number){slideDirection.value=direction;if(mode.value==='month'){const d=date(anchor.value.slice(0,7)+'-01');d.setUTCMonth(d.getUTCMonth()+direction);anchor.value=key(d)}else anchor.value=add(anchor.value,direction*(mode.value==='week'?7:1));selectedDay.value=anchor.value;selected.value=null}
 function goToday(){anchor.value=today();selectedDay.value=anchor.value;selected.value=null}
 let sequence=0,controller:AbortController|undefined

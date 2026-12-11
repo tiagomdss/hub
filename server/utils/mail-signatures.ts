@@ -19,14 +19,21 @@ export function signatureDefaults(response: SoapNode) {
   return { newMessages:value(signaturePrefs[0]), replies:value(signaturePrefs[1]) }
 }
 export function validateSignature(body: any) {
-  if(!body||!['content','defaults'].includes(body.action)||body.confirmed!==true)throw new Error('Operacao invalida')
+  if(!body||!['content','defaults','delete'].includes(body.action)||body.confirmed!==true)throw new Error('Operacao invalida')
   const validId=(id:unknown)=>typeof id==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(id)
-  if(body.action==='content'){
+  const validVersion=(v:unknown)=>typeof v==='string'&&/^[a-f\d]{64}$/.test(v)
+  const validPrefs=(p:any)=>!!p&&['newMessages','replies'].every(k=>p[k]===''||validId(p[k]))
+  if(body.action==='delete'||body.action==='defaults'){
+    if(!validPrefs(body.previousDefaults))throw new Error('Atualize os padrões de assinatura antes de continuar')
+  }
+  if(body.action==='delete'){
+    if(!validId(body.id)||!validVersion(body.previousVersion))throw new Error('Atualize a assinatura antes de excluir')
+  }else if(body.action==='content'){
     if(!validId(body.requestId)|| (body.id&&!validId(body.id)))throw new Error('Identificador invalido')
     if(typeof body.name!=='string'||!body.name.trim()||body.name.length>100||/[\x00-\x1f]/.test(body.name))throw new Error('Nome da assinatura invalido')
     if(typeof body.text!=='string'||body.text.length>10000||body.text.includes('\0'))throw new Error('Limite da assinatura: 10 mil caracteres')
     if(body.html!==undefined&&(typeof body.html!=='string'||body.html.length>300000))throw new Error('Assinatura HTML muito grande')
-    if(body.id&&(typeof body.previousVersion!=='string'||!/^[a-f\d]{64}$/.test(body.previousVersion)))throw new Error('Atualize a assinatura antes de salvar')
+    if(body.id&&!validVersion(body.previousVersion))throw new Error('Atualize a assinatura antes de salvar')
   }else{
     if(!['newMessages','replies'].every(key=>body[key]===''||validId(body[key])))throw new Error('Preferencia invalida')
   }

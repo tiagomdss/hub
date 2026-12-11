@@ -1,5 +1,5 @@
 <script setup lang="ts">
-withDefaults(defineProps<{title:string;description:string;confirmLabel:string;trash:boolean;cancelLabel?:string;eyebrow?:string}>(),{cancelLabel:'Cancelar',eyebrow:'ORGANIZAR CORREIO'})
+withDefaults(defineProps<{title:string;description:string;confirmLabel:string;trash:boolean;destructive?:boolean;cancelLabel?:string;eyebrow?:string}>(),{cancelLabel:'Cancelar',eyebrow:'ORGANIZAR CORREIO'})
 const emit = defineEmits<{answer:[confirmed:boolean]}>()
 const cancel = ref<{ $el: HTMLButtonElement } | null>(null)
 let origin: HTMLElement | null = null
@@ -39,7 +39,7 @@ onBeforeUnmount(() => restoreFocus())
   >
     <template #content>
       <div aria-hidden="true" class="mb-[22px] grid size-[58px] place-items-center rounded-[18px] border border-[var(--line)] bg-[var(--soft)] text-[var(--blue)]">
-        <UIcon :name="trash ? 'i-lucide-trash-2' : 'i-lucide-folder-input'" class="size-7" />
+        <UIcon :name="trash || destructive ? 'i-lucide-trash-2' : 'i-lucide-folder-input'" class="size-7" />
       </div>
       <span class="text-[9px] font-bold tracking-[1.7px] text-[var(--muted)]">{{ eyebrow }}</span>
       <h2 class="mt-2.5 mb-3 text-2xl leading-tight font-semibold tracking-tight">{{ title }}</h2>
@@ -47,7 +47,7 @@ onBeforeUnmount(() => restoreFocus())
       <div v-if="trash" class="mt-[18px] rounded-lg border border-[var(--line)] bg-[var(--bg)] p-3 text-xs leading-relaxed text-[var(--muted)]">Você poderá recuperar as mensagens na Lixeira. Nada será excluído permanentemente.</div>
       <footer class="mt-7 flex flex-col-reverse justify-end gap-2.5 sm:flex-row">
         <UButton ref="cancel" type="button" color="neutral" variant="ghost" class="min-h-11 justify-center" @click="answer(false)">{{ cancelLabel }}</UButton>
-        <UButton type="button" trailing-icon="i-lucide-arrow-right" class="min-h-11 justify-center" @click="answer(true)">{{ confirmLabel }}</UButton>
+        <UButton type="button" :color="destructive ? 'error' : 'primary'" trailing-icon="i-lucide-arrow-right" class="min-h-11 justify-center" @click="answer(true)">{{ confirmLabel }}</UButton>
       </footer>
     </template>
   </UModal>

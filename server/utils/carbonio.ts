@@ -24,7 +24,7 @@ export function rateLimit(key: string) {
   attempts.set(hashed, item)
 }
 export async function soap(event: H3Event, operation: string, payload: Record<string, unknown>, token?: string) {
-  const accountOperations = ['AuthRequest','GetInfoRequest','GetSignaturesRequest','GetPrefsRequest','CreateSignatureRequest','ModifySignatureRequest','ModifyPrefsRequest','GetWhiteBlackListRequest','ModifyWhiteBlackListRequest']
+  const accountOperations = ['AuthRequest','GetInfoRequest','GetSignaturesRequest','GetPrefsRequest','CreateSignatureRequest','ModifySignatureRequest','DeleteSignatureRequest','ModifyPrefsRequest','GetWhiteBlackListRequest','ModifyWhiteBlackListRequest']
   const allowed = [...accountOperations, 'ImportAppointmentsRequest','GetAppointmentRequest','CreateAppointmentRequest','ModifyAppointmentRequest','CancelAppointmentRequest','ItemActionRequest','SendInviteReplyRequest', 'GetContactsRequest','CreateContactRequest','ModifyContactRequest','GetFilterRulesRequest', 'ModifyFilterRulesRequest', 'CreateFolderRequest', 'FolderActionRequest', 'AutoCompleteRequest', 'MsgActionRequest', 'GetFolderRequest', 'SearchRequest', 'SearchConvRequest', 'GetMsgRequest', 'SendMsgRequest', 'SaveDraftRequest']
   if (!allowed.includes(operation)) throw createError({ statusCode: 403, statusMessage: 'Operacao bloqueada' })
   const config = useRuntimeConfig(event)

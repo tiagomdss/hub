@@ -31,11 +31,21 @@ export function validateCalendarWrite(value:any,account:string):CalendarWrite{
 }
 const content=(value:any)=>typeof value==='string'?value:String(value?._content||'')
 function parseDate(raw:any,allDay:boolean){const value=list<any>(raw)[0],d=String(value?.d||'');if(value?.u!==undefined&&Number.isSafeInteger(Number(value.u)))return Number(value.u);if(allDay&&/^\d{8}(T\d{6}Z?)?$/.test(d))return Date.parse(d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6,8)+'T00:00:00-03:00');if(/^\d{8}T\d{6}Z$/.test(d))return Date.parse(d.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/,'$1-$2-$3T$4:$5:$6Z'));return NaN}
+function appointmentEnd(comp:any,allDay:boolean,start:number){
+  if(comp.e!=null)return parseDate(comp.e,allDay)
+  // The Hub writes a date-only start plus a positive whole-day duration, not an explicit end.
+  if(!allDay||!Number.isFinite(start))return NaN
+  const durations=list<any>(comp.dur),duration=durations[0]
+  if(durations.length!==1||!duration||Object.keys(duration).some(key=>key!=='d'))return NaN
+  const dayCount=duration.d
+  if((typeof dayCount!=='number'&&typeof dayCount!=='string')||!/^[1-9]\d?$/.test(String(dayCount))||Number(dayCount)>31)return NaN
+  return start+Number(dayCount)*86400000
+}
 export function appointmentForEdit(response:any,account:string){
   const appt=list<any>(response.appt)[0],inv=list<any>(appt?.inv)[0],comp=list<any>(inv?.comp)[0]
   if(!appt||!inv||!comp)throw new Error('Detalhes do compromisso indisponíveis')
   const owner=String(comp.or?.a||'').toLowerCase()===account.toLowerCase(),uid=String(comp.uid||appt.uid||''),allDay=comp.allDay===true||String(comp.allDay)==='1'
-  const start=parseDate(comp.s,allDay),end=parseDate(comp.e,allDay),version=createHash('sha256').update(JSON.stringify(appt)).digest('hex')
+  const start=parseDate(comp.s,allDay),end=appointmentEnd(comp,allDay,start),version=createHash('sha256').update(JSON.stringify(appt)).digest('hex')
   const brandPart=(node:any)=>node?.ct==='image/png'&&node.cd!=='attachment'&&['hub-brand@ntl-hub','ntl-brand@ntl-hub'].includes(String(node.ci||'').replace(/^<|>$/g,''))&&['hub.png','ntl.png'].includes(String(node.filename||''))
   const unsafeParts=(node:any):boolean=>!!node&&((!!node.filename&&!brandPart(node))||node.cd==='attachment'||list<any>(node.mp).some(unsafeParts))
   const editable=owner&&/^hub-[a-f\d-]{36}@ntl-hub$/.test(uid)&&!comp.recur&&!['1', 'true'].includes(String(appt.recur))&&!list<any>(comp.at).some(a=>a.cutype==='RES')&&list(appt.inv).length===1&&!unsafeParts(inv)&&!unsafeParts(appt)&&!content(comp.descHtml)&&Number.isFinite(start)&&Number.isFinite(end)
