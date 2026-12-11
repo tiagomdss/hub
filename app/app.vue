@@ -507,6 +507,15 @@ async function load() {
     if (sequence === loadSequence) busy.value = false;
   }
 }
+async function reloadMailbox() {
+  const owner=email.value
+  const page=load()
+  const sequence=loadSequence
+  const [,tree]=await Promise.allSettled([page,$fetch<Folder[]>('/api/mail/folders',{retry:0,timeout:20000})])
+  if(sequence!==loadSequence||!connected.value||email.value!==owner)return
+  if(tree.status==='fulfilled')folders.value=tree.value
+  else if(!error.value)error.value='Não foi possível atualizar as pastas. Clique em Atualizar para tentar de novo.'
+}
 async function connect() {
   busy.value = true;
   error.value = "";
@@ -521,8 +530,7 @@ async function connect() {
     await accountHub.restore(account.email);
     connected.value = true;
     void dailySummary();
-    folders.value = await $fetch<Folder[]>("/api/mail/folders");
-    await load();
+    await reloadMailbox();
   } catch (e) {
     failure(e);
   } finally {
@@ -642,8 +650,7 @@ onMounted(async () => {
     await accountHub.restore(account.email);
     connected.value = true;
     dailySummary();
-    folders.value = await $fetch<Folder[]>("/api/mail/folders");
-    await load();
+    await reloadMailbox();
   } catch {
     /* A fresh browser session starts disconnected. */
   }
@@ -660,7 +667,7 @@ const date = (value: number) =>
 <template>
   <UApp :toaster="{position:'bottom-right',max:4,progress:true,label:'Notificações',ui:{viewport:'z-[1000]! bottom-[max(20px,env(safe-area-inset-bottom))]! max-[760px]:bottom-[max(12px,env(safe-area-inset-bottom))]!'}}" :locale="pt_br"><HubToastHost /><HubDialogHost /><div class="shell pb-0!" :class="{'is-login':!connected}" :inert="pendingFolder!==null||!!actionConfirmation||showSignatureSettings||showDaySummary||calendarEditing">
     <div class="workspace min-w-0 hub-workspace" :class="{ 'workspace-docked-compose': activeApp==='mail' && composer && !mailPreferences.windowedMail }">
-      <header v-if="connected" class="hub-appbar bg-[linear-gradient(100deg,var(--surface),color-mix(in_srgb,var(--surface)_90%,#398084))]! min-[1001px]:grid! min-[1001px]:grid-cols-[minmax(240px,1fr)_minmax(220px,720px)_minmax(190px,1fr)]! min-[1001px]:items-center!">
+      <header v-if="connected" class="hub-appbar bg-[linear-gradient(100deg,var(--surface),color-mix(in_srgb,var(--surface)_90%,#398084))]! min-[1001px]:grid! min-[1001px]:grid-cols-[minmax(240px,1fr)_minmax(220px,720px)_minmax(max-content,1fr)]! min-[1001px]:items-center!">
         <div class="flex min-w-0 items-center gap-1.5 min-[761px]:gap-2 min-[1001px]:col-start-1! min-[1001px]:row-start-1!">
           <HubAppLauncher :apps="launcherApps" :external-apps="externalApps" :current="activeApp" @navigate="openHubApp" @open-external="openExternalApp" />
           <span class="hub-logo inline-flex shrink-0 items-center gap-2" aria-label="Hub NTL">
@@ -1008,7 +1015,7 @@ const date = (value: number) =>
             <strong>{{
               folders.find((f) => f.id === folder)?.name || "Mensagens"
             }}</strong
-            ><div class="list-heading-actions"><UButton color="neutral" variant="ghost" type="button" v-if="!mailPreferences.grouped" class="selection-mode-button" :class="{active:selectionMode}" :aria-pressed="selectionMode" :aria-label="selectionMode?'Sair da seleção de mensagens':'Selecionar mensagens'" :title="selectionMode?'Sair da seleção':'Selecionar mensagens'" :disabled="busy||!messages.length" @click="toggleSelection"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/></svg></UButton><UButton color="neutral" variant="ghost" type="button" :disabled="busy" @click="load">Atualizar</UButton></div>
+            ><div class="list-heading-actions"><UButton color="neutral" variant="ghost" type="button" v-if="!mailPreferences.grouped" class="selection-mode-button" :class="{active:selectionMode}" :aria-pressed="selectionMode" :aria-label="selectionMode?'Sair da seleção de mensagens':'Selecionar mensagens'" :title="selectionMode?'Sair da seleção':'Selecionar mensagens'" :disabled="busy||!messages.length" @click="toggleSelection"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/></svg></UButton><UButton color="neutral" variant="ghost" type="button" :disabled="busy" @click="reloadMailbox">Atualizar</UButton></div>
           </div>
           <p v-if="busy" class="empty" role="status">Carregando...</p>
           <Transition name="selection-tools"><div v-if="selectionMode&&!mailPreferences.grouped" class="selection-tools"><div class="selection-summary"><label><UCheckbox aria-label="Selecionar mensagens desta página" :disabled="busy||!messages.length" :model-value="checkedMessages.length>0&&checkedMessages.length<messages.length?'indeterminate':messages.length>0&&checkedMessages.length===messages.length" @update:model-value="checkedMessages=$event===true?messages.map(m=>m.id):[]" /><span aria-live="polite">{{checkedMessages.length?checkedMessages.length+' selecionada(s)':'Selecionar todas'}}</span></label><UButton color="neutral" variant="ghost" type="button" @click="toggleSelection">Cancelar</UButton></div><p v-if="!checkedMessages.length" class="selection-hint">Selecione mensagens para ver as ações.</p><MailMessageActions v-else :ids="checkedMessages" :folders="folders" :source-folder="folder" :disabled="busy" @changed="managedMessages" /></div></Transition>

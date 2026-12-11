@@ -63,3 +63,23 @@ test('editing only accepts own simple Hub events and retains optimistic version'
   const data=original();Object.assign(data.appt.inv,{mp:{filename:'document.pdf',ct:'application/pdf'}})
   assert.equal(appointmentForEdit(data,account).editable,false)
 })
+
+test('whole-day events can reopen with their exclusive end when Carbonio returns the Hub duration format',()=>{
+  const first=Date.UTC(2026,9,31,3)
+  for(const days of [1,3,31]){
+    const end=first+days*86400000
+    const {m}=calendarPayload(validateCalendarWrite({...base,start:first,end,allDay:true},account),account,'hub-'+base.requestId+'@ntl-hub')
+    const details=appointmentForEdit({appt:{id:'100',l:'10',ms:1,rev:1,inv:{id:'101',...m.inv}}},account)
+    assert.equal(details.start,first);assert.equal(details.end,end);assert.equal(details.editable,true)
+  }
+})
+test('only the plain day duration emitted by the Hub can substitute for an absent end',()=>{
+  const start=Date.UTC(2026,9,20,3)
+  const allDay={allDay:1,s:{d:'20261020'},e:undefined}
+  assert.equal(appointmentForEdit(original({...allDay,dur:{d:'2'}}),account).end,start+2*86400000)
+  for(const extra of [{dur:{d:0}},{dur:{d:-1}},{dur:{d:32}},{dur:{d:1.5}},{dur:{d:2,h:1}},{dur:{d:1,neg:1}},{dur:[{d:1},{d:1}]},{dur:{d:2},allDay:0},{dur:{d:2},e:{d:'invalid'}}]){
+    const item=appointmentForEdit(original({...allDay,...extra}),account)
+    assert.equal(item.end,null);assert.equal(item.editable,false)
+  }
+  assert.equal(appointmentForEdit(original({...allDay,dur:{d:2},e:{d:'20261021'}}),account).end,start+86400000)
+})

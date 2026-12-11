@@ -20,15 +20,33 @@ watch(()=>selected.value?.id,()=>{closePhoto();photoAvailable.value=false},{flus
 onDeactivated(closePhoto)
 const corporateGroup=computed(()=>props.group==='id')
 const pageHistory=ref<number[]>([]),nextOffset=ref(50)
-function paginate(forward:boolean){if(forward){pageHistory.value.push(offset.value);offset.value=nextOffset.value}else offset.value=pageHistory.value.pop()||0;void refresh()}
+const committedQuery=ref('')
+function paginate(forward:boolean){
+  if(loading.value||saving.value||dirty.value||(!forward&&!pageHistory.value.length)||(forward&&!more.value))return
+  return loadPage(forward ? nextOffset.value : pageHistory.value.at(-1)!,
+    forward ? [...pageHistory.value,offset.value] : pageHistory.value.slice(0,-1),committedQuery.value)
+}
+function search(){return loadPage(0,[],q.value.trim())}
+function refresh(){return loadPage(offset.value,pageHistory.value,committedQuery.value)}
 let origin:HTMLElement|null=null
-async function refresh(){if(loading.value||saving.value)return;loading.value=true;error.value='';try{const data=await $fetch<{contacts:Contact[];more:boolean;nextOffset:number}>('/api/mail/addressbook',{query:{q:q.value,offset:offset.value,group:props.group||'email'},retry:0,timeout:90000});items.value=data.contacts;more.value=data.more;nextOffset.value=data.nextOffset;uncertain.value=false;editing.value=false;selected.value=null}catch(e:any){error.value=e?.data?.statusMessage||'Não foi possível consultar os contatos.'}finally{loading.value=false}}
-async function choose(item:Contact|null){if(saving.value||uncertain.value)return;if(dirty.value&&!await confirmDialog('Trocar de contato? As alterações não salvas serão perdidas.'))return;selected.value=item;name.value=item?.name||'';email.value=item?.email||'';phone.value=item?.phone||'';company.value=item?.company||'';requestId.value=crypto.randomUUID();editing.value=!contactIsReadOnly(item,props.group);notice.value='';error.value=''}
+async function loadPage(target:number,history:number[],query:string){
+  if(loading.value||saving.value||dirty.value)return
+  loading.value=true;error.value=''
+  try{
+    const data=await $fetch<{contacts:Contact[];more:boolean;nextOffset:number}>('/api/mail/addressbook',{query:{q:query,offset:target,group:props.group||'email'},retry:0,timeout:90000})
+    // Publish the results and their cursor together; a failed request leaves the last page intact.
+    items.value=data.contacts;more.value=data.more;nextOffset.value=data.nextOffset
+    offset.value=target;pageHistory.value=history;committedQuery.value=query
+    uncertain.value=false;editing.value=false;selected.value=null
+  }catch(e:any){error.value=e?.data?.statusMessage||'Não foi possível consultar os contatos.'}
+  finally{loading.value=false}
+}
+async function choose(item:Contact|null){if(loading.value||saving.value||uncertain.value)return;if(dirty.value&&!await confirmDialog('Trocar de contato? As alterações não salvas serão perdidas.'))return;selected.value=item;name.value=item?.name||'';email.value=item?.email||'';phone.value=item?.phone||'';company.value=item?.company||'';requestId.value=crypto.randomUUID();editing.value=!contactIsReadOnly(item,props.group);notice.value='';error.value=''}
 async function save(){
   if(readOnly.value||corporateEmail.value){error.value='Contatos @ntl.com.br são mantidos no LDAP e não podem ser editados pelo Hub.';return}
   if(saving.value||loading.value||uncertain.value||!await confirmDialog('Salvar este contato pessoal na sua conta de e-mail?'))return
   saving.value=true;error.value='';notice.value=''
-  try{await $fetch('/api/mail/addressbook',{method:'POST',retry:0,timeout:25000,body:{confirmed:true,requestId:requestId.value,id:selected.value?.id,version:selected.value?.version,name:name.value,email:email.value,phone:phone.value,company:company.value}});saving.value=false;await refresh();notice.value='Contato salvo na sua conta.'}
+  try{await $fetch('/api/mail/addressbook',{method:'POST',retry:0,timeout:25000,body:{confirmed:true,requestId:requestId.value,id:selected.value?.id,version:selected.value?.version,name:name.value,email:email.value,phone:phone.value,company:company.value}});editing.value=false;selected.value=null;saving.value=false;await refresh();notice.value='Contato salvo na sua conta.'}
   catch(e:any){const status=e?.statusCode||e?.response?.status;uncertain.value=!status||status>=500||status===409;error.value=e?.data?.statusMessage||'Confira a lista antes de repetir a gravação.'}
   finally{saving.value=false}
 }
@@ -45,7 +63,7 @@ useHubFeedback(notice)
       <p class="addressbook-intro">{{corporateGroup?'Pessoas do diretório da empresa. Dados e fotos são consultados no ID NTL; alterações são feitas no sistema de identidade.':'Sua agenda de e-mail editável. Os contatos corporativos são consultados no ID NTL via UDM.'}}</p>
       <p v-if="error" class="compose-error" role="alert">{{error}}</p>
       <p v-if="notice" class="compose-notice" role="status">{{notice}}</p>
-      <form class="addressbook-search my-5 flex flex-wrap gap-2" @submit.prevent="offset=0;pageHistory=[];refresh()">
+      <form class="addressbook-search my-5 flex flex-wrap gap-2" @submit.prevent="search">
         <UInput class="min-w-0 basis-full md:flex-1 md:basis-auto" v-model="q" maxlength="100" :placeholder="corporateGroup?'Buscar pessoas no diretório':'Buscar contatos pessoais'" :aria-label="corporateGroup?'Buscar pessoas no diretório':'Buscar contatos pessoais'" :disabled="loading||saving||dirty" />
         <UButton type="submit" icon="i-lucide-search" :loading="loading" :disabled="loading||saving||dirty">Buscar</UButton>
         <UButton type="button" color="neutral" variant="outline" icon="i-lucide-refresh-cw" :disabled="loading||saving||dirty" @click="refresh">Atualizar</UButton>
@@ -54,7 +72,7 @@ useHubFeedback(notice)
       <div class="addressbook-columns grid min-w-0 grid-cols-1 items-start gap-5 md:grid-cols-[minmax(240px,360px)_minmax(0,1fr)]!">
         <div class="addressbook-list" :aria-busy="loading">
           <p v-if="loading" role="status">Carregando contatos...</p>
-          <UButton color="neutral" variant="outline" class="!justify-start" v-for="item in items" :key="item.id" :aria-pressed="selected?.id===item.id" :disabled="saving||uncertain" @click="choose(item)">
+          <UButton color="neutral" variant="outline" class="!justify-start" v-for="item in items" :key="item.id" :aria-pressed="selected?.id===item.id" :disabled="loading||saving||uncertain" @click="choose(item)">
             <span class="contact-avatar"><HubAvatar :name="item.name||item.email" :directory-id="item.directoryId" /></span>
             <span><strong>{{displayPersonName(item.name||item.email)}}</strong><small>{{item.email}}{{contactIsReadOnly(item,props.group)?' · Corporativo, somente leitura':''}}</small></span>
           </UButton>
@@ -78,11 +96,11 @@ useHubFeedback(notice)
         <form v-else-if="editing" class="addressbook-edit" @submit.prevent="save">
           <h3>{{selected?'Editar contato':'Novo contato'}}</h3>
           <p v-if="corporateEmail" class="compose-notice" role="status">Contatos @ntl.com.br são mantidos no LDAP. A edição não é permitida aqui.</p>
-          <label>Nome<UInput v-model="name" required maxlength="200" :disabled="saving||uncertain" /></label>
-          <label>E-mail<UInput v-model="email" type="email" required maxlength="200" :disabled="saving||uncertain" /></label>
-          <label>Celular<UInput v-model="phone" type="tel" maxlength="200" :disabled="saving||uncertain" /></label>
-          <label>Empresa<UInput v-model="company" maxlength="200" :disabled="saving||uncertain" /></label>
-          <footer><UButton type="button" color="neutral" variant="outline" :disabled="saving" @click="editing=false;selected=null">Cancelar</UButton><UButton type="submit" :loading="saving" class="contact-save" :disabled="saving||uncertain||corporateEmail||!name.trim()||!email.trim()||!dirty">{{saving?'Salvando...':'Salvar contato'}}</UButton></footer>
+          <label>Nome<UInput v-model="name" required maxlength="200" :disabled="loading||saving||uncertain" /></label>
+          <label>E-mail<UInput v-model="email" type="email" required maxlength="200" :disabled="loading||saving||uncertain" /></label>
+          <label>Celular<UInput v-model="phone" type="tel" maxlength="200" :disabled="loading||saving||uncertain" /></label>
+          <label>Empresa<UInput v-model="company" maxlength="200" :disabled="loading||saving||uncertain" /></label>
+          <footer><UButton type="button" color="neutral" variant="outline" :disabled="saving" @click="editing=false;selected=null">Cancelar</UButton><UButton type="submit" :loading="saving" class="contact-save" :disabled="loading||saving||uncertain||corporateEmail||!name.trim()||!email.trim()||!dirty">{{saving?'Salvando...':'Salvar contato'}}</UButton></footer>
         </form>
         <div v-else class="addressbook-placeholder"><h3>{{corporateGroup?'Pessoas do ID NTL':'Uma agenda que acompanha seu correio'}}</h3><p>{{corporateGroup?'Selecione uma pessoa para consultar seus dados e foto.':'Selecione um contato ou crie um novo. Os contatos pessoais também podem aparecer nas sugestões de destinatários.'}}</p></div>
       </div>
