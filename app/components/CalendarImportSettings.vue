@@ -54,7 +54,7 @@ async function importCalendar() {
       <span class="grid size-10 shrink-0 place-items-center rounded-lg bg-(--soft) text-(--blue)" aria-hidden="true"><UIcon name="i-lucide-calendar-plus" class="size-5" /></span>
       <div class="min-w-0">
         <h4 id="calendar-import-title" class="m-0 text-sm font-semibold">Importar calendário</h4>
-        <p class="mt-1 text-xs leading-relaxed text-(--muted)">Traga uma agenda do Nextcloud para um calendário novo. A cópia não fica sincronizada com a origem.</p>
+        <p class="mt-1 text-xs leading-relaxed text-(--muted)">Importe os eventos de um arquivo .ics para um novo calendário. A cópia não fica sincronizada com a agenda original.</p>
       </div>
     </div>
     <UFileUpload
@@ -62,7 +62,7 @@ async function importCalendar() {
       accept=".ics,text/calendar"
       icon="i-lucide-upload"
       label="Arraste seu calendário para cá"
-      :description="`Clique para escolher ou solte um arquivo .ics do Nextcloud, até ${calendarImportSizeLabel}.`"
+      :description="`Clique para escolher ou solte um arquivo .ics de até ${calendarImportSizeLabel}.`"
       :preview="false"
       :disabled="busy"
       class="w-full"
