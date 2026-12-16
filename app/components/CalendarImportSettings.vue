@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import {calendarImportSizeLabel,maxCalendarImportBytes} from '~~/shared/calendar-import-limits'
+
 const emit = defineEmits<{busy:[value:boolean];imported:[]}>()
 const {confirm} = useHubDialog()
 type Preview = {digest:string;summary:{events:number;series:number;recurring:number;guests:number;alarms:number}}
@@ -7,16 +9,17 @@ const contents = ref(''), name = ref(''), fileName = ref('')
 const busy = ref(false), error = ref(''), notice = ref('')
 const selectedFile = ref<File | null>(null)
 async function selectFile(file:File | null | undefined) {
-  if (!file || busy.value) return
+  if (busy.value) return
   preview.value = undefined; contents.value = ''; error.value = ''; notice.value = ''
-  if (!/\.ics$/i.test(file.name) || file.size > 2_000_000) {
-    error.value = 'Selecione um arquivo .ics de até 2 MB.'
+  if (!file) return
+  if (!/\.ics$/i.test(file.name) || file.size > maxCalendarImportBytes) {
+    error.value = `Selecione um arquivo .ics de até ${calendarImportSizeLabel}.`
     return
   }
   busy.value = true
   try {
     const ics = await file.text()
-    preview.value = await $fetch<Preview>('/api/calendar/import',{method:'POST',retry:0,timeout:15000,body:{action:'preview',ics}})
+    preview.value = await $fetch<Preview>('/api/calendar/import',{method:'POST',retry:0,timeout:60_000,body:{action:'preview',ics}})
     contents.value = ics
     fileName.value = file.name
     name.value = file.name.replace(/\.ics$/i,'').replace(/[/\\:]/g,'-').slice(0,80)
@@ -30,7 +33,7 @@ async function importCalendar() {
   busy.value = true; emit('busy',true); error.value = ''; notice.value = ''
   try {
     const result = await $fetch<{name:string;count:number;partial:boolean}>('/api/calendar/import',{
-      method:'POST',retry:0,timeout:45000,body:{action:'import',ics:contents.value,digest:preview.value.digest,name:target,confirmed:true}
+      method:'POST',retry:0,timeout:90_000,body:{action:'import',ics:contents.value,digest:preview.value.digest,name:target,confirmed:true}
     })
     notice.value = result.partial
       ? `Importação parcial: ${result.count} registros confirmados em “${result.name}”. Confira a agenda antes de tentar novamente.`
@@ -59,7 +62,7 @@ async function importCalendar() {
       accept=".ics,text/calendar"
       icon="i-lucide-upload"
       label="Arraste seu calendário para cá"
-      description="Clique para escolher ou solte um arquivo .ics do Nextcloud, até 2 MB."
+      :description="`Clique para escolher ou solte um arquivo .ics do Nextcloud, até ${calendarImportSizeLabel}.`"
       :preview="false"
       :disabled="busy"
       class="w-full"

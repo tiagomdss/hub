@@ -1,8 +1,10 @@
 import {defaultAccountSettings,validateAccountSettings,type AccountSettings} from '~~/shared/account-settings'
 import {mailPreferenceDefaults,validateMailPreferences,type MailPreferences} from '~~/shared/mail-preferences'
 import {createPreferenceSync,type PreferenceState} from '~~/shared/preference-sync'
+import {createHubSessionMonitor} from '~/utils/hub-session-monitor'
 
 export default defineNuxtPlugin(nuxtApp=>{
+  const hubSession=createHubSessionMonitor(()=>$fetch<{email:string}>('/api/mail/session',{retry:0,timeout:8000,cache:'no-store'}))
   function store<T>(namespace:'hub'|'mail',defaults:()=>T,validate:(value:unknown)=>T){
     const state=reactive({value:defaults(),account:'',version:null,ready:false,saving:false,notice:'Conecte sua conta para sincronizar as configurações.'}) as PreferenceState<T>
     const key=(owner:string)=>(namespace==='hub'?'hub-account-settings:':'ntl-mail-preferences:')+owner
@@ -28,7 +30,13 @@ export default defineNuxtPlugin(nuxtApp=>{
   const hub=store<AccountSettings>('hub',defaultAccountSettings,validateAccountSettings)
   const mail=store<MailPreferences>('mail',()=>({...mailPreferenceDefaults}),validateMailPreferences)
   const hubRefs=toRefs(hub.state),mailRefs=toRefs(mail.state)
-  function refresh(){if(document.visibilityState==='visible'){void hub.sync.refresh();void mail.sync.refresh()}}
+  function refresh(){
+    if(document.visibilityState!=='visible'||hubSession.expired.value)return
+    // Reuse the existing 60 s / resume checks even when mailbox polling is off.
+    void hubSession.check()
+    void hub.sync.refresh()
+    void mail.sync.refresh()
+  }
   if(import.meta.client){
     let timer:ReturnType<typeof setInterval>|undefined
     nuxtApp.hook('app:mounted',()=>{
@@ -43,6 +51,7 @@ export default defineNuxtPlugin(nuxtApp=>{
     if(import.meta.hot)import.meta.hot.dispose(cleanup)
   }
   return {provide:{
+    hubSession,
     accountSettings:{settings:hubRefs.value,account:hubRefs.account,ready:hubRefs.ready,saving:hubRefs.saving,notice:hubRefs.notice,
       update:(patch:Partial<AccountSettings>)=>hub.sync.update({...hub.state.value,...patch}),restore:hub.sync.restore,refresh:hub.sync.refresh,
       reset:()=>{hub.sync.reset();mail.sync.reset()}},

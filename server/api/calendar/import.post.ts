@@ -3,14 +3,14 @@ import {randomUUID} from 'node:crypto'
 import {session,soap,checkOrigin} from '../../utils/carbonio'
 import {mailJson} from '../../utils/mail-json'
 import {list} from '../../utils/mail-model'
-import {prepareCalendarImport,maxCalendarImportBytes} from '../../utils/calendar-import'
+import {prepareCalendarImport,maxCalendarImportBodyBytes} from '../../utils/calendar-import'
 import {SESSION_WRITE_LIMIT} from '../../utils/write-ledger'
 
 const writing = new Set<string>()
 export default defineEventHandler(async event => {
   checkOrigin(event)
   const user = session(event)
-  const body = await mailJson(event,maxCalendarImportBytes*2+4096)
+  const body = await mailJson(event,maxCalendarImportBodyBytes)
   let input:ReturnType<typeof prepareCalendarImport>
   try { input = prepareCalendarImport(body?.ics, randomUUID()) }
   catch(error) { throw createError({statusCode:400,statusMessage:(error as Error).message}) }

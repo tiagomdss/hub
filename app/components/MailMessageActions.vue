@@ -2,7 +2,7 @@
 import {spamSenderTarget,spamSenderNotice} from '~~/shared/mail-spam-senders'
 const {confirm:confirmDialog,active:dialogActive}=useHubDialog()
 const props=defineProps<{ids:string[];folders:{id:string;name:string}[];sourceFolder?:string;disabled?:boolean;reader?:boolean}>()
-const emit=defineEmits<{changed:[warning?:string]}>()
+const emit=defineEmits<{changed:[warning?:string,action?:string]}>()
 const action=ref('read'),destination=ref(''),busy=ref(false),error=ref(''),notice=ref(''),uncertain=ref(false)
 const expanded=ref(false),moreOpen=ref(false)
 const extraActions=computed(()=>[
@@ -33,7 +33,7 @@ async function execute(){
   const senderTarget=spamSenderTarget(action.value==='archive'?'move':action.value,props.sourceFolder,folder)
   if(!await confirmDialog(`${labels[action.value]}${target}: ${props.ids.length} mensagem(ns)? A alteração será feita na sua conta do serviço de e-mail.${spamSenderNotice(senderTarget)}${action.value==='trash'?' Nenhuma exclusão permanente será feita.':''}`))return
   busy.value=true;error.value='';notice.value=''
-  try{const result=await $fetch<{senderWarning?:string}>('/api/mail/actions',{method:'POST',retry:0,timeout:35000,body:{ids:[...props.ids],action:action.value==='archive'?'move':action.value,folder,senderTarget,confirmed:true,requestId:crypto.randomUUID()}});notice.value=result.senderWarning||'Alteração confirmada.';emit('changed',result.senderWarning)}
+  try{const result=await $fetch<{senderWarning?:string}>('/api/mail/actions',{method:'POST',retry:0,timeout:35000,body:{ids:[...props.ids],action:action.value==='archive'?'move':action.value,folder,senderTarget,confirmed:true,requestId:crypto.randomUUID()}});notice.value=result.senderWarning||'Alteração confirmada.';emit('changed',result.senderWarning,action.value)}
   catch(e:any){error.value=e?.data?.statusMessage||'Resultado não confirmado. Atualize a caixa antes de repetir.';uncertain.value=true}
   finally{busy.value=false}
 }

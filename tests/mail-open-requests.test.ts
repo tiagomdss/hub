@@ -6,14 +6,14 @@ import vm from 'node:vm'
 // Execute the component's actual open/reconcile handlers with a synthetic mailbox.
 const app=readFileSync(new URL('../app/app.vue',import.meta.url),'utf8')
 const block=(start:string,end:string)=>app.slice(app.indexOf(start),app.indexOf(end,app.indexOf(start)))
-const handlers=stripTypeScriptTypes(block('async function messageOpened(', 'function failure(')+'\n'+block('async function openConversationMessage(', 'async function allowImages('))
+const handlers=stripTypeScriptTypes(block('function applyMessagePage(', 'let loadSequence')+'\n'+block('async function messageOpened(', 'function failure(')+'\n'+block('async function openConversationMessage(', 'async function allowImages('))
 const ref=(value:any)=>({value})
 function setup(unread:boolean){
  const requests:string[]=[]
  const item={id:'7',unread}
- const ctx:any={messageSequence:0,loadSequence:1,readRefreshSequence:0,messages:ref([item]),conversationMessages:ref([]),selected:ref(null),folders:ref([]),connected:ref(true),email:ref('qa@example.test'),mailPreferences:ref({remoteImages:false}),error:ref(''),textMode:ref(false),pageReady:ref(true),more:ref(false),failure:assert.fail}
+ const ctx:any={offset:ref(0),unreadOnly:ref(false),messageSequence:0,loadSequence:1,readRefreshSequence:0,messages:ref([item]),conversationMessages:ref([]),selected:ref(null),folders:ref([]),connected:ref(true),email:ref('qa@example.test'),mailPreferences:ref({remoteImages:false}),error:ref(''),textMode:ref(false),pageReady:ref(true),more:ref(false),failure:assert.fail}
  ctx.$fetch=async(path:string)=>{requests.push(path);return path.endsWith('/folders')?[{id:'2',unread:0}]:{id:'7',unread:false}}
- ctx.fetchMessagePage=async()=>{requests.push('/api/mail/messages');return {messages:[{id:'7',unread:false}],more:false}}
+ ctx.fetchMessagePage=async()=>{requests.push('/api/mail/messages');return {pageOffset:0,messages:[{id:'7',unread:false}],more:false}}
  vm.runInNewContext(handlers,ctx)
  return {ctx,item,requests}
 }
@@ -53,4 +53,28 @@ test('an old folder refresh cannot replace the active folder page',async()=>{
  await task
  assert.equal(ctx.messages.value[0].id,'42')
  assert.deepEqual(ctx.folders.value,[])
+})
+test('hiding a newly read message keeps the reader open, even across a filter reload',async()=>{
+ const {ctx,item}=setup(true)
+ ctx.unreadOnly.value=true
+ ctx.fetchMessagePage=async()=>({messages:[],more:false,pageOffset:0})
+ const pending=ctx.openConversationMessage(item)
+ ctx.loadSequence++
+ await pending
+ await new Promise(resolve=>setImmediate(resolve))
+ assert.equal(ctx.selected.value.id,'7')
+ assert.equal(ctx.messages.value.length,0)
+ assert.equal(ctx.folders.value[0].unread,0)
+})
+test('last unread reply hides the thread from the list, not the open conversation',async()=>{
+ const {ctx}=setup(true)
+ ctx.unreadOnly.value=true
+ ctx.messages.value=[{id:'33',conversationId:'33',unread:true}]
+ ctx.conversationMessages.value=[{id:'8',unread:true},{id:'9',unread:false}]
+ ctx.fetchMessagePage=async()=>({messages:[],more:false,pageOffset:0})
+ await ctx.messageOpened('8')
+ assert.equal(ctx.messages.value.length,0)
+ assert.equal(ctx.conversationMessages.value.length,2)
+ assert.equal(ctx.conversationMessages.value[0].unread,false)
+ assert.equal(ctx.folders.value[0].unread,0)
 })

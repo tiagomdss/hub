@@ -1,10 +1,13 @@
 import {createHash} from 'node:crypto'
+import {calendarImportSizeLabel,maxCalendarImportBytes} from '../../shared/calendar-import-limits.ts'
+export {maxCalendarImportBytes}
 
-export const maxCalendarImportBytes = 2_000_000
+// Escaped CRLFs, quotes and backslashes can double the size of valid ICS data in JSON.
+export const maxCalendarImportBodyBytes = maxCalendarImportBytes * 2 + 4096
 
 export function prepareCalendarImport(raw: unknown, namespace = '') {
   if (typeof raw !== 'string' || Buffer.byteLength(raw) > maxCalendarImportBytes || /[\x00-\x08\x0b\x0c\x0e-\x1f\ufffd]/.test(raw)) {
-    throw new Error('Use um arquivo ICS válido, em UTF-8, de até 2 MB.')
+    throw new Error(`Use um arquivo ICS válido, em UTF-8, de até ${calendarImportSizeLabel}.`)
   }
   const lines = raw.replace(/^\uFEFF/, '').replace(/\r\n|\r/g, '\n').replace(/\n[ \t]/g, '').trim().split('\n')
   const stack: string[] = []

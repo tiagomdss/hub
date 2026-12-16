@@ -5,6 +5,7 @@ const props=defineProps<{account:string}>(),emit=defineEmits<{openCalendar:[]}>(
 const {preferences}=useCalendarPreferences()
 const events=ref<ReminderEvent[]>([]),alerts=ref<ReminderEvent[]>([]),error=ref('')
 const accountSettings=useAccountSettings()
+const { $hubSession }=useNuxtApp()
 let state:Record<string,{until:number;expires:number}>={},refreshTimer:ReturnType<typeof setInterval>|undefined,tickTimer:ReturnType<typeof setInterval>|undefined,controller:AbortController|undefined,alive=true,running=false
 function read(){state=Object.fromEntries(Object.entries(accountSettings.settings.value.reminders).filter(([,value])=>value.expires>Date.now()).slice(-1000))}
 function write(){void accountSettings.update({reminders:{...state}})}
@@ -17,7 +18,10 @@ function scan(){
 async function refresh(){
   if(running||!preferences.value.enabled)return;running=true;controller=new AbortController()
   try{const now=Date.now();const data=await $fetch<{events:ReminderEvent[];truncated:boolean}>('/api/calendar/events',{query:{start:now-15*60000,end:now+31*86400000},signal:controller.signal,retry:0,timeout:90000});if(!alive)return;events.value=data.events;error.value=data.truncated?'Há muitos eventos; alguns lembretes podem não ter sido carregados.':'';scan()}
-  catch(e:any){if(alive)error.value=(e?.statusCode||e?.response?.status)===401?'A sessão dos lembretes expirou. Reconecte sua conta para voltar a receber alertas.':e?.data?.statusMessage||'Não foi possível atualizar os lembretes. Eles podem estar desatualizados.'}
+  catch(e:any){
+    if(!alive || await $hubSession.confirmExpiry(e))return
+    if(alive)error.value=e?.data?.statusMessage||'Não foi possível atualizar os lembretes. Eles podem estar desatualizados.'
+  }
   finally{running=false}
 }
 function dismiss(event:ReminderEvent,snooze=false){read();mark(event,snooze?Date.now()+5*60000:undefined);alerts.value=alerts.value.filter(item=>item.key!==event.key)}

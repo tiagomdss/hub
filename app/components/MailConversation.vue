@@ -4,7 +4,7 @@ const {confirm:confirmDialog,active:dialogActive}=useHubDialog()
 type Message={bodyWarning?:string;calendarInvite?:boolean;id:string;subject:string;sender:string;date:number;snippet?:string;text?:string;html?:string;blockedImages?:number;remoteAllowed?:boolean;from?:{name:string;address:string}[];to?:{name:string;address:string}[];cc?:{name:string;address:string}[];attachments?:{part:string;name:string;size:number}[]}
 const props=defineProps<{messages:Message[];folders:{id:string;name:string}[];sourceFolder?:string;busy:boolean;more:boolean;showClose?:boolean}>()
 const {preferences}=useMailPreferences()
-const emit=defineEmits<{more:[];changed:[warning?:string];close:[];read:[id:string];compose:[mode:'reply'|'replyAll'|'forward',message:Message]}>()
+const emit=defineEmits<{more:[];changed:[warning?:string,action?:string];close:[];read:[id:string];compose:[mode:'reply'|'replyAll'|'forward',message:Message]}>()
 const expanded=ref<string[]>([]),cache=ref<Record<string,Message>>({}),loading=ref<string[]>([]),errors=ref<Record<string,string>>({}),plain=ref<string[]>([])
 let alive=true
 onBeforeUnmount(()=>{alive=false})
@@ -44,7 +44,7 @@ const attachmentUrl=(id:string,part:string)=>`/api/mail/attachment?id=${encodeUR
               <p>Para: {{cache[item.id]!.to?.map(a=>a.address).join(', ') || 'Não informado'}}</p>
               <p v-if="cache[item.id]!.cc?.length">Cc: {{cache[item.id]!.cc?.map(a=>a.address).join(', ')}}</p>
             </details>
-            <MailMessageActions reader :ids="[item.id]" :folders="folders" :source-folder="sourceFolder" :disabled="busy" @changed="emit('changed',$event)">
+            <MailMessageActions reader :ids="[item.id]" :folders="folders" :source-folder="sourceFolder" :disabled="busy" @changed="(warning,action)=>emit('changed',warning,action)">
               <MailReplyShortcuts @compose="emit('compose',$event,cache[item.id]!)" />
             </MailMessageActions>
           </div>
